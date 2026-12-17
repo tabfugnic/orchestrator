@@ -1,4 +1,5 @@
 mod linear;
+mod publish;
 mod runner;
 
 use anyhow::{ensure, Context, Result};
@@ -20,14 +21,26 @@ async fn tick(linear: &LinearClient, repo: &std::path::Path, base: &str) -> Resu
         let checkout = repo.to_owned();
         let branch = base.to_owned();
         let request = issue.clone();
-        let changes =
-            tokio::task::spawn_blocking(move || runner::run(&checkout, &branch, &request))
-                .await?
-                .with_context(|| format!("{} failed", issue.identifier))?;
-        println!(
-            "{} {} changed={} {}",
-            issue.identifier, changes.branch, changes.changed, changes.summary
-        );
+        let result = tokio::task::spawn_blocking(move || {
+            let changes = runner::run(&checkout, &branch, &request)?;
+            publish::publish(&checkout, &branch, &request, &changes)
+        })
+        .await?;
+        let message = match result {
+            Ok(Some(url)) => format!("Ready for human review: {url}"),
+            Ok(None) => "Codex completed without changes. No pull request was opened.".into(),
+            Err(error) => {
+                if let Err(e) = linear.comment(
+                    &issue.id,
+                    "Run failed. Inspect worker logs and check for an existing PR before retrying.",
+                ).await {
+                    eprintln!("Failure comment failed: {e:#}");
+                }
+                return Err(error).with_context(|| format!("{} failed", issue.identifier));
+            }
+        };
+        println!("{} {message}", issue.identifier);
+        linear.comment(&issue.id, &message).await?;
     }
     Ok(())
 }
