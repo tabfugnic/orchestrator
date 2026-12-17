@@ -3,8 +3,8 @@ use anyhow::{ensure, Context, Result};
 use lineark_sdk::{
     generated::{
         inputs::{
-            EntityIdentifierIDComparator, IssueFilter, IssueUpdateInput, NullableProjectFilter,
-            StringComparator, WorkflowStateFilter,
+            CommentCreateInput, EntityIdentifierIDComparator, IssueFilter, IssueUpdateInput,
+            NullableProjectFilter, StringComparator, WorkflowStateFilter,
         },
         types,
     },
@@ -60,6 +60,12 @@ struct Updated {
     id: String,
     #[graphql(nested)]
     state: State,
+}
+
+#[derive(Deserialize, GraphQLFields)]
+#[graphql(full_type = types::Comment)]
+struct CreatedComment {
+    id: String,
 }
 
 impl Candidate {
@@ -152,6 +158,16 @@ impl LinearClient {
             issue.identifier
         );
         Ok(Some(issue))
+    }
+    pub async fn comment(&self, issue_id: &str, body: &str) -> Result<()> {
+        let input = CommentCreateInput {
+            issue_id: issue_id.to_owned().into(),
+            body: body.to_owned().into(),
+            ..Default::default()
+        };
+        let comment = self.client.comment_create::<CreatedComment>(input).await?;
+        ensure!(!comment.id.is_empty(), "missing Linear comment ID");
+        Ok(())
     }
 }
 
