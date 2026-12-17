@@ -25,3 +25,9 @@ Run `cargo test --locked` for project scope, readiness and workflow state tests.
 ## Execution
 
 Install Git 2.29+ and Codex CLI, configure Git identity and origin access, then run `codex login`. The worker fetches BASE_BRANCH (default main) from origin. It runs `codex exec --sandbox workspace-write` with the requirements and repository instructions. It removes the temporary checkout and keeps the local branch under `codex/<identifier>-run-<random suffix>`. Failures are logged with the issue identifier. Use a trusted repository and a dedicated account because worktrees share Git metadata. Inspect `git worktree list` after an interruption.
+
+## Human review
+
+Install GitHub CLI, run `gh auth login`, verify that `gh repo view` matches origin and configure noninteractive pushes. Grant the Linear key permission to comment. The worker pushes changes, opens a PR and comments with its URL. No changes or a failed run also produce a comment. The issue stays In Progress for human review. Check logs and GitHub if reporting fails. There is no automatic retry or merge.
+
+The integration test requires Python 3 and loopback networking. It uses real Git and lineark-sdk with stand-ins for Linear, Codex and GitHub. For a live check, keep one control issue in Backlog and move a sample issue to Todo. Run twice with `--once` and follow the single PR link in Linear to verify the diff.
