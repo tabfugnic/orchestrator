@@ -1,0 +1,15 @@
+[Unit]
+Description=Linear project orchestrator
+
+[Service]
+Type=exec
+EnvironmentFile=%h/.config/orchestrator/worker.env
+ExecStart=%h/.local/bin/orchestrator
+Restart=on-failure
+RestartSec=30s
+UMask=0077
+# Child process diagnostics may contain credentials.
+StandardError=null
+
+[Install]
+WantedBy=default.target

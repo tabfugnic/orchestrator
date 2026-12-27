@@ -31,3 +31,69 @@ Install Git 2.29+ and Codex CLI, configure Git identity and origin access, then 
 Install GitHub CLI, run `gh auth login`, verify that `gh repo view` matches origin and configure noninteractive pushes. Grant the Linear key permission to comment. The worker pushes changes, opens a PR and comments with its URL. No changes or a failed run also produce a comment. The issue stays In Progress for human review. Check logs and GitHub if reporting fails. There is no automatic retry or merge.
 
 The integration test requires Python 3 and loopback networking. It uses real Git and lineark-sdk with stand-ins for Linear, Codex and GitHub. For a live check, keep one control issue in Backlog and move a sample issue to Todo. Run twice with `--once` and follow the single PR link in Linear to verify the diff.
+
+## Linux user service
+
+Run these commands from the source directory as the account configured above.
+Use a dedicated clone with a credential-free origin URL. Keep credentials in
+the account's credential helpers and CLI login stores. Never put tokens in the
+unit, command arguments, repository or diagnostic output.
+
+```bash
+cargo build --release --locked
+install -Dm755 target/release/orchestrator ~/.local/bin/orchestrator
+install -Dm644 systemd/orchestrator.service ~/.config/systemd/user/orchestrator.service
+install -d -m700 ~/.config/orchestrator
+# First install only. Repeating this copy overwrites the local configuration.
+install -m600 systemd/worker.env.example ~/.config/orchestrator/worker.env
+systemctl --user daemon-reload
+```
+
+Edit `~/.config/orchestrator/worker.env` privately, keeping it owner-only
+(mode 600). Fill in the Linear key, project UUID and absolute clone path.
+Adjust the branch, polling interval and literal PATH as needed. The service
+doesn't load shell profiles. Include the directories containing Git, gh,
+Codex and any runtime such as Node.
+
+Before starting, check access without a terminal in a transient user service.
+This omits the Linear key, checks read and push access without updating refs,
+prints the GitHub repository to confirm, and checks Codex login. A nonzero
+exit means a check failed. Ensure any required credential helper or SSH agent
+is available to the user manager even after logout.
+
+```bash
+systemd-run --user --wait --pipe --collect \
+  -p "EnvironmentFile=$HOME/.config/orchestrator/worker.env" \
+  -p UnsetEnvironment=LINEAR_API_KEY /bin/sh -ec '
+    cd "$REPO_PATH"
+    export GIT_TERMINAL_PROMPT=0 GH_PROMPT_DISABLED=1
+    git ls-remote --exit-code origin "refs/heads/${BASE_BRANCH:-main}" >/dev/null
+    git push --dry-run origin HEAD:refs/heads/codex/access-check
+    gh repo view --json nameWithOwner
+    codex login status
+  ' </dev/null
+```
+
+Start only when ready to claim Todo issues. To start at boot and keep running
+after logout, enable lingering for this account (may require an administrator).
+
+```bash
+loginctl enable-linger "$USER"
+systemctl --user enable --now orchestrator.service
+systemctl --user status orchestrator.service
+journalctl --user -u orchestrator.service -n 50
+```
+
+The journal shows service events and completed runs. The unit discards stderr,
+including claim and error messages, because external tools can include secrets
+in diagnostics. The worker continues polling after individual errors. A failed
+process restarts after 30 seconds.
+
+**Stop the service before using `--once` on the same project.** Wait for active
+work to finish when possible. `systemctl --user stop orchestrator.service`
+stays stopped until explicitly started or the enabled unit starts at the next
+user manager startup. Use `disable --now` instead to prevent future autostart.
+Review interrupted issues, worktrees, branches and PRs manually. Restarting
+doesn't resume interrupted jobs. After a one-off run,
+use `systemctl --user start orchestrator.service` to resume polling.
+Restart a running service after editing worker.env to load the new values.
