@@ -63,7 +63,7 @@ async fn main() -> Result<()> {
     ensure!(interval > 0, "POLL_SECONDS must be positive");
     let linear = LinearClient::new(
         required("LINEAR_API_KEY")?,
-        required("LINEAR_PROJECT_ID")?,
+        required("LINEAR_TEAM_ID")?,
         env::var("LINEAR_ENDPOINT").ok().as_deref(),
     )?;
     let repo = std::path::PathBuf::from(required("REPO_PATH")?).canonicalize()?;
