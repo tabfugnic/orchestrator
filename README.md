@@ -30,4 +30,10 @@ Install Git 2.29+ and Codex CLI, configure Git identity and origin access, then 
 
 Install GitHub CLI, run `gh auth login`, verify that `gh repo view` matches origin and configure noninteractive pushes. Grant the Linear key permission to comment. The worker pushes changes, opens a PR and comments with its URL. No changes or a failed run also produce a comment. The issue stays In Progress for human review. Check logs and GitHub if reporting fails. There is no automatic retry or merge.
 
-The integration test requires Python 3 and loopback networking. It uses real Git and lineark-sdk with stand-ins for Linear, Codex and GitHub. For a live check, keep one control issue in Backlog and move a sample issue to Todo. Run twice with `--once` and follow the single PR link in Linear to verify the diff.
+The integration test requires Python 3 and loopback networking. It uses real Git and lineark-sdk with stand-ins for Linear, Codex and GitHub.
+
+## Continuous operation on Linux
+
+Follow the [systemd user service guide](systemd/README.md) for installation,
+credential checks, lifecycle testing and a live PR smoke test. Stop the service
+before running `--once` against the same project.
