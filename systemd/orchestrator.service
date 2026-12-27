@@ -1,5 +1,5 @@
 [Unit]
-Description=Linear project orchestrator
+Description=Linear team orchestrator
 
 [Service]
 Type=exec

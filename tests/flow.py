@@ -8,9 +8,11 @@ import sys
 import tempfile
 import threading
 
-project = "test-project"
+team = "test-team"
+teams = {1: team, 2: team, 3: team, 4: team, 5: "other-team"}
+projects = {1: "alpha", 2: "beta", 3: None, 4: None, 5: "alpha"}
 comments = []
-states = {1: "Todo", 2: "Todo", 3: "Todo", 4: "Backlog"}
+states = {1: "Todo", 2: "Todo", 3: "Todo", 4: "Backlog", 5: "Todo"}
 claim_result = "rejected"
 
 
@@ -35,13 +37,16 @@ class Linear(BaseHTTPRequestHandler):
             }}
         else:
             assert variables["first"] == 1
-            assert variables["filter"]["project"]["id"]["eq"] == project
+            assert "project" not in variables["filter"]
+            requested_team = variables["filter"]["team"]["id"]["eq"]
+            assert requested_team == team
             assert variables["filter"]["state"]["name"]["eq"] == "Todo"
             nodes = [dict(id=str(n), identifier=f"TEST-{n}", title="Sample",
                           description="Follow the instructions", url=f"https://linear.app/test/{n}",
-                          project={"id": project}, state={"id": "todo", "name": states[n]},
-                          team={"states": {"nodes": [{"id": "started", "name": "In Progress"}]}})
-                     for n in states if states[n] == "Todo"]
+                          project={"id": projects[n]} if projects[n] else None,
+                          state={"id": "todo", "name": states[n]},
+                          team={"id": teams[n], "states": {"nodes": [{"id": "started", "name": "In Progress"}]}})
+                     for n in states if teams[n] == requested_team and states[n] == "Todo"]
             data = {"issues": {"nodes": nodes[:1]}}
         self.send_response(200)
         self.send_header("Content-Type", "application/json")
@@ -105,7 +110,7 @@ echo https://github.com/example/repo/pull/7
 """)
     env = dict(os.environ, PATH=tmp + ":" + os.environ["PATH"], NO_PROXY="127.0.0.1",
                TRACE=str(root / "trace"), PR_LOG=str(root / "prs"),
-               LINEAR_API_KEY="test-key", LINEAR_PROJECT_ID=project,
+               LINEAR_API_KEY="test-key", LINEAR_TEAM_ID=team,
                LINEAR_ENDPOINT=f"http://127.0.0.1:{server.server_port}/graphql", REPO_PATH=str(repo),
                BASE_BRANCH="stable")
     poll(1)
@@ -119,7 +124,7 @@ echo https://github.com/example/repo/pull/7
     poll()
     poll(1)
     poll()
-    assert list(states.values()) == ["In Progress"] * 3 + ["Backlog"]
+    assert list(states.values()) == ["In Progress"] * 3 + ["Backlog", "Todo"]
     assert [c["issueId"] for c in comments] == ["1", "2", "3"]
     assert "https://github.com/example/repo/pull/7" in comments[0]["body"]
     assert "Run failed" in comments[2]["body"]

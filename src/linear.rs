@@ -3,8 +3,8 @@ use anyhow::{ensure, Context, Result};
 use lineark_sdk::{
     generated::{
         inputs::{
-            CommentCreateInput, EntityIdentifierIDComparator, IssueFilter, IssueUpdateInput,
-            NullableProjectFilter, StringComparator, WorkflowStateFilter,
+            CommentCreateInput, IDComparator, IssueFilter, IssueUpdateInput, StringComparator,
+            TeamFilter, WorkflowStateFilter,
         },
         types,
     },
@@ -15,7 +15,7 @@ use std::time::Duration;
 
 pub struct LinearClient {
     client: Client,
-    project_id: String,
+    team_id: String,
 }
 
 #[derive(Deserialize, GraphQLFields)]
@@ -27,22 +27,15 @@ struct Candidate {
     url: String,
     description: Option<String>,
     #[graphql(nested)]
-    project: Option<Project>,
-    #[graphql(nested)]
     state: State,
     #[graphql(nested)]
     team: Team,
 }
 
 #[derive(Deserialize, GraphQLFields)]
-#[graphql(full_type = types::Project)]
-struct Project {
-    id: String,
-}
-
-#[derive(Deserialize, GraphQLFields)]
 #[graphql(full_type = types::Team)]
 struct Team {
+    id: String,
     #[graphql(nested)]
     states: Connection<State>,
 }
@@ -69,10 +62,8 @@ struct CreatedComment {
 }
 
 impl Candidate {
-    fn prepare(self, project: &str) -> Result<Option<(Issue, String)>> {
-        if self.state.name != "Todo"
-            || self.project.as_ref().map(|p| p.id.as_str()) != Some(project)
-        {
+    fn prepare(self, team_id: &str) -> Result<Option<(Issue, String)>> {
+        if self.state.name != "Todo" || self.team.id != team_id {
             return Ok(None);
         }
         let target = self
@@ -95,11 +86,11 @@ impl Candidate {
     }
 }
 
-fn todo_filter(project_id: &str) -> IssueFilter {
+fn todo_filter(team_id: &str) -> IssueFilter {
     IssueFilter {
-        project: Box::new(NullableProjectFilter {
-            id: EntityIdentifierIDComparator {
-                eq: project_id.to_owned().into(),
+        team: Box::new(TeamFilter {
+            id: IDComparator {
+                eq: team_id.to_owned().into(),
                 ..Default::default()
             }
             .into(),
@@ -120,7 +111,7 @@ fn todo_filter(project_id: &str) -> IssueFilter {
 }
 
 impl LinearClient {
-    pub fn new(token: String, project_id: String, endpoint: Option<&str>) -> Result<Self> {
+    pub fn new(token: String, team_id: String, endpoint: Option<&str>) -> Result<Self> {
         let mut client = Client::from_token(token)?.with_timeout(Duration::from_secs(60));
         if let Some(url) = endpoint {
             let url = url.trim_end_matches('/');
@@ -128,20 +119,20 @@ impl LinearClient {
                 url.strip_suffix("/graphql").unwrap_or(url),
             )?);
         }
-        Ok(Self { client, project_id })
+        Ok(Self { client, team_id })
     }
 
     pub async fn claim_next(&self) -> Result<Option<Issue>> {
         let page = self
             .client
             .issues::<Candidate>()
-            .filter(todo_filter(&self.project_id))
+            .filter(todo_filter(&self.team_id))
             .first(1)
             .await?;
         let Some(candidate) = page.nodes.into_iter().next() else {
             return Ok(None);
         };
-        let Some((issue, state_id)) = candidate.prepare(&self.project_id)? else {
+        let Some((issue, state_id)) = candidate.prepare(&self.team_id)? else {
             return Ok(None);
         };
         let input = IssueUpdateInput {
@@ -181,12 +172,12 @@ mod tests {
             title: "task".into(),
             url: "link".into(),
             description: Some("details".into()),
-            project: Some(Project { id: "p".into() }),
             state: State {
                 id: "todo".into(),
                 name: "Todo".into(),
             },
             team: Team {
+                id: "team".into(),
                 states: Connection {
                     nodes: vec![State {
                         id: "s".into(),
@@ -199,7 +190,7 @@ mod tests {
     }
     #[test]
     fn preserves_requirements() -> Result<()> {
-        let (issue, target) = sample().prepare("p")?.unwrap();
+        let (issue, target) = sample().prepare("team")?.unwrap();
         assert_eq!(target, "s");
         assert_eq!(
             (
@@ -213,12 +204,12 @@ mod tests {
         Ok(())
     }
     #[test]
-    fn ignores_other_projects_and_non_todo() -> Result<()> {
+    fn ignores_other_teams_and_non_todo() -> Result<()> {
         assert!(sample().prepare("other")?.is_none());
         for name in ["Backlog", "In Progress"] {
             let mut candidate = sample();
             candidate.state.name = name.into();
-            assert!(candidate.prepare("p")?.is_none());
+            assert!(candidate.prepare("team")?.is_none());
         }
         Ok(())
     }
@@ -226,6 +217,6 @@ mod tests {
     fn rejects_missing_target() {
         let mut candidate = sample();
         candidate.team.states.nodes.clear();
-        assert!(candidate.prepare("p").is_err());
+        assert!(candidate.prepare("team").is_err());
     }
 }

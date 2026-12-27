@@ -1,16 +1,18 @@
 # Orchestrator
 
-Linear owns pending work. When idle, the worker looks up one **Todo** issue in the configured project and moves it to the team's **In Progress** state. Only a confirmed update produces a work request. Each claim starts a local Codex run in a temporary Git worktree.
+Linear owns pending work. When idle, the worker looks up one **Todo** issue in the configured team and moves it to the team's **In Progress** state. Only a confirmed update produces a work request. Each claim starts a local Codex run in a temporary Git worktree.
 
 ## Setup
 
-Use Rust 1.90+ and a Linear personal API key with issue read and update access. Copy the project UUID using Linear's Copy model UUID action. Configure a trusted project with Backlog as its default. Every Todo issue is eligible, including existing issues on startup and automated transitions.
+Use Rust 1.90+ and a Linear personal API key with issue read and update access. Copy the team UUID using Linear's Copy model UUID action. Replace `LINEAR_PROJECT_ID` with `LINEAR_TEAM_ID` when upgrading. Review the team's Todo list before starting. All Todo issues in the team are eligible, including standalone issues and issues in any project. Projects provide planning and review context only.
+
+Set **Backlog** as the team's default and have a human move approved issues to **Todo**. The worker checks the current state only, so disable automated transitions to Todo.
 
 ```bash
 cargo build --release --locked
 export REPO_PATH=/absolute/path/to/clone
 export BASE_BRANCH=main
-export LINEAR_PROJECT_ID='your-project-uuid'
+export LINEAR_TEAM_ID='your-team-uuid'
 read -rsp 'Linear API key> ' LINEAR_API_KEY
 export LINEAR_API_KEY
 ./target/release/orchestrator --once
@@ -18,9 +20,9 @@ export LINEAR_API_KEY
 
 Omit `--once` to repeat after POLL_SECONDS (default 60). Each poll can claim one issue. Linear requests use lineark-sdk. LINEAR_ENDPOINT overrides https://api.linear.app/graphql for testing and receives the key.
 
-Run **one worker per project**. Linear's read and update are separate requests. Concurrent workers can claim the same issue, and a human edit between requests can be overwritten. No local queue or execution history is maintained. After interruption, inspect In Progress issues manually before moving one back to Todo for another attempt.
+Run **one worker per team**. Linear's read and update are separate requests. Concurrent workers can claim the same issue, and a human edit between requests can be overwritten. No local queue or execution history is maintained. After interruption, inspect In Progress issues manually before moving one back to Todo for another attempt.
 
-Run `cargo test --locked` for project scope, readiness and workflow state tests.
+Run `cargo test --locked` for team scope, readiness and workflow state tests.
 
 ## Execution
 
@@ -50,7 +52,7 @@ systemctl --user daemon-reload
 ```
 
 Edit `~/.config/orchestrator/worker.env` privately, keeping it owner-only
-(mode 600). Fill in the Linear key, project UUID and absolute clone path.
+(mode 600). Fill in the Linear key, team UUID and absolute clone path.
 Adjust the branch, polling interval and literal PATH as needed. The service
 doesn't load shell profiles. Include the directories containing Git, gh,
 Codex and any runtime such as Node.
@@ -89,7 +91,7 @@ including claim and error messages, because external tools can include secrets
 in diagnostics. The worker continues polling after individual errors. A failed
 process restarts after 30 seconds.
 
-**Stop the service before using `--once` on the same project.** Wait for active
+**Stop the service before using `--once` on the same team.** Wait for active
 work to finish when possible. `systemctl --user stop orchestrator.service`
 stays stopped until explicitly started or the enabled unit starts at the next
 user manager startup. Use `disable --now` instead to prevent future autostart.
