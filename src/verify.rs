@@ -1,4 +1,4 @@
-use crate::runner::Changes;
+use crate::runner::git;
 use anyhow::{ensure, Context, Result};
 use std::{
     fs,
@@ -12,14 +12,60 @@ pub struct Evidence {
     pub output: String,
 }
 
-pub fn run(repo: &Path, changes: &Changes) -> Evidence {
-    attempt(repo, changes).unwrap_or_else(|error| Evidence {
-        status: "Unavailable",
-        output: format!("{error}. Check the worker setup and rerun verification."),
+pub fn manual(args: &[String]) -> Result<i32> {
+    const USAGE: &str = "usage: orchestrator verify [BASE [HEAD]]";
+    if args == ["--help"] {
+        println!("{USAGE}\nCheck committed revisions in REPO_PATH or the current directory. Defaults to origin/<BASE_BRANCH> (origin/main) and HEAD.");
+        return Ok(0);
+    }
+    ensure!(
+        args.len() <= 2 && args.iter().all(|arg| !arg.starts_with('-')),
+        USAGE
+    );
+    let repo = std::env::var_os("REPO_PATH")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| ".".into())
+        .canonicalize()
+        .context("Check REPO_PATH or the current directory")?;
+    let resolve = |revision: &str| {
+        git(
+            &repo,
+            &[
+                "rev-parse",
+                "--verify",
+                "--end-of-options",
+                &format!("{revision}^{{commit}}"),
+            ],
+        )
+        .with_context(|| format!("Cannot resolve {revision}. Check the revision or fetch it first"))
+    };
+    let branch = std::env::var("BASE_BRANCH").unwrap_or_else(|_| "main".into());
+    let base = resolve(
+        args.first()
+            .map_or(&format!("refs/remotes/origin/{branch}"), String::as_str),
+    )?;
+    let head = resolve(args.get(1).map_or("HEAD", String::as_str))?;
+    println!("Base {base}\nCandidate {head} (uncommitted changes excluded)");
+    let evidence = run(&repo, &base, &head);
+    println!(
+        "Independent verification — {}\n{}",
+        evidence.status, evidence.output
+    );
+    Ok(match evidence.status {
+        "Passed" => 0,
+        "Failed" => 1,
+        _ => 2,
     })
 }
 
-fn attempt(repo: &Path, changes: &Changes) -> Result<Evidence> {
+pub fn run(repo: &Path, base: &str, head: &str) -> Evidence {
+    attempt(repo, base, head).unwrap_or_else(|error| Evidence {
+        status: "Unavailable",
+        output: format!("{error}. Check the repository and sandbox setup and rerun verification."),
+    })
+}
+
+fn attempt(repo: &Path, base: &str, head: &str) -> Result<Evidence> {
     let temp = tempfile::tempdir()?;
     let checkout = temp.path().join("checkout");
     // Copy only the two snapshots. Never mount the worker's Git directory.
@@ -47,13 +93,13 @@ fn attempt(repo: &Path, changes: &Changes) -> Result<Evidence> {
             "--depth=1",
             "--no-tags",
             repo.to_str().context("Invalid repository path")?,
-            &changes.base,
-            &changes.head,
+            base,
+            head,
         ],
     )?;
     let script = git(
         &checkout,
-        &["cat-file", "blob", &format!("{}:bin/verify", changes.base)],
+        &["cat-file", "blob", &format!("{base}:bin/verify")],
     )
     .context("Cannot read bin/verify from the trusted base")?;
     ensure!(
@@ -134,8 +180,8 @@ fn attempt(repo: &Path, changes: &Changes) -> Result<Evidence> {
             exec /bin/sh /verify "$2"
         "#,
             "verify",
-            &changes.head,
-            &changes.base,
+            head,
+            base,
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

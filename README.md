@@ -50,7 +50,7 @@ libraries in `/usr`, `/bin`, `/lib` and `/lib64` read-only. Keep credentials
 out of these directories and the optional tool directory below. The worker
 never falls back to running the checks directly on the host.
 
-For this repository, install Git, Python 3, a C linker and a standalone
+For this repository, install Git, a C linker and a standalone
 Rust toolchain with rustfmt and Clippy in the system paths or under
 `/opt/orchestrator-verify/bin`. Rustup proxies that depend on your home
 directory cannot find their toolchain inside the sandbox.
@@ -135,11 +135,36 @@ a claimed issue automatically. Before returning an issue to **Todo**, check
 target clone, run `git worktree list` and `git branch --list 'codex/*'`
 to find unfinished work.
 
+## Verify a committed change
+
+The standard build and installation include `orchestrator verify`. Use a
+trusted copy of the binary and [prepare the sandbox](#prepare-the-verification-sandbox).
+You need no Linear credentials or Python runtime. This command runs the same
+checks as the worker without claiming an issue, pushing or posting results.
+
+1. In the target clone, fetch the trusted base and candidate first. The
+   command uses `REPO_PATH` if set, otherwise the current directory.
+2. Run `orchestrator verify` to check `HEAD` against the local copy of
+   `origin/main` (or `origin/$BASE_BRANCH`). Uncommitted changes are excluded.
+   To reproduce a PR check, confirm the approved base and candidate IDs
+   independently and run `orchestrator verify "$BASE" "$HEAD_ID"`.
+3. Compare both printed IDs with the revisions you intended to check.
+   Exit 0 means the checks passed. Exit 1 means a check failed. Exit 2
+   means invalid arguments or unavailable verification. Check the revisions,
+   base script and sandbox tools before retrying.
+
+To configure another repository, commit a nonempty `bin/verify` shell script
+on its trusted base. The sandbox runs that version with `/bin/sh` from the
+candidate root and passes the full base ID as `$1`. Run the repository's
+commands there and exit on the first failure. Exit codes 124 through 127
+indicate a timeout or unavailable command. Install any tools the script
+needs in the sandbox.
+
 ## Required verification
 
-From the repository root, run `./bin/verify` with rustfmt and Clippy installed
+For local edits in a trusted checkout, run `./bin/verify` with rustfmt and Clippy installed
 (`rustup component add rustfmt clippy`). The worker integration test also needs
-Git, Python 3 and loopback networking. It uses real Git and `lineark-sdk`
+Git and loopback networking. It uses real Git and `lineark-sdk`
 with stand-ins for Linear, Codex and GitHub. No live credentials are needed.
 
 The [verification script](bin/verify) checks formatting without rewriting files,

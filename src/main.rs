@@ -68,8 +68,18 @@ fn required(key: &str) -> Result<String> {
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "verify") {
+        let code = verify::manual(&args[1..]).unwrap_or_else(|error| {
+            eprintln!("Verification unavailable. {error:#}");
+            2
+        });
+        std::process::exit(code);
+    }
     let once = args == ["--once"];
-    ensure!(once || args.is_empty(), "usage: orchestrator [--once]");
+    ensure!(
+        once || args.is_empty(),
+        "usage: orchestrator [--once] | orchestrator verify [BASE [HEAD]]"
+    );
     let interval = env::var("POLL_SECONDS")
         .unwrap_or_else(|_| "60".into())
         .parse::<u64>()?;
