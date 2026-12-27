@@ -50,6 +50,13 @@ verification.
    failure cases? Look for unnecessary abstractions, hidden state and duplicated
    decisions. Suggest a simpler approach when it preserves required behavior.
    Explain the maintenance risk behind any request for changes.
+   For changed human-facing text, apply the four principles in the approved
+   root `AGENTS.md` independently. Identify the reader, task, needs and context.
+   Walk through the task using the rendered text or sample output when available.
+   Check what readers can find, how they might interpret it and whether they
+   can act correctly. Report missing information, ambiguous steps or broken
+   contracts with a concrete example. Distinguish your walkthrough from an
+   observed reader test and flag any evidence gaps.
 2. **Correctness.** Trace each acceptance criterion through the implementation.
    Check boundary cases, errors and regressions in existing behavior. For a
    suspected defect, describe an input or sequence that exposes it and check
