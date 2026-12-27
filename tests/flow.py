@@ -83,11 +83,34 @@ with tempfile.TemporaryDirectory() as tmp, HTTPServer(("127.0.0.1", 0), Linear) 
     git("config", "user.email", "test@example.com")
     (repo / "AGENTS.md").write_text("Write hello to greeting.txt")
     (repo / "REVIEW.md").write_text("Check the exact greeting")
+    (repo / "bin").mkdir()
+    (repo / "bin/verify").write_text("""
+set -eu
+test ! -e local-only
+git rev-parse --verify "$1^{commit}"
+echo "Checking greeting at $(git rev-parse HEAD)"
+grep -qx hello greeting.txt
+""")
     git("add", ".")
     git("commit", "-qm", "base")
     git("clone", "-q", "--bare", ".", str(origin))
     git("remote", "add", "origin", str(origin))
     (repo / "local-only").write_text("private")
+    # Run the real container command on this test's controlled fixture only.
+    stub("podman", """
+test -z "${LINEAR_API_KEY:-}${GH_TOKEN:-}${GITHUB_TOKEN:-}${REPO_PATH:-}"
+case "$*" in
+  *--network=none*--cap-drop=all*--security-opt=no-new-privileges*) ;;
+  *) exit 125 ;;
+esac
+while test "$1" != --volume; do shift; done
+input=${2%:/input:ro,Z}
+test "$input" != "$2"
+while test "$1" != -c; do shift; done
+export TMPDIR=$(dirname "$0")
+if test -f "$TMPDIR/no-evidence"; then exit 0; fi
+exec sh -c "$2" "$3" "$input" "$5" "$6"
+""")
     stub("codex", """
 test "$1" = exec
 test ! -e local-only
@@ -119,7 +142,8 @@ test "$3" = workspace-write
 echo "$prompt" | grep -q 'Write hello to greeting.txt'
 pwd >> "$TRACE"
 case "$prompt" in
-  *TEST-1*) echo "$GREETING" > greeting.txt; echo 'Added greeting' ;;
+  *TEST-1*) echo "$GREETING" > greeting.txt; echo 'Added greeting'
+    if test "$GREETING" = goodbye; then echo 'exit 0' > bin/verify; fi ;;
   *TEST-2*) echo 'Nothing to change' ;;
   *TEST-3*) echo partial > broken; echo 'agent error' >&2; exit 2 ;;
   *) exit 3 ;;
@@ -143,7 +167,7 @@ echo https://github.com/example/repo/pull/7
     report = root / "review"
     env = dict(os.environ, PATH=tmp + ":" + os.environ["PATH"], NO_PROXY="127.0.0.1",
                TRACE=str(root / "trace"), PR_LOG=str(root / "prs"),
-               LINEAR_API_KEY="test-key", LINEAR_TEAM_ID=team,
+               GH_TOKEN="fake", GITHUB_TOKEN="fake", LINEAR_API_KEY="test-key", LINEAR_TEAM_ID=team,
                LINEAR_ENDPOINT=f"http://127.0.0.1:{server.server_port}/graphql", REPO_PATH=str(repo),
                BASE_BRANCH="stable", GREETING="hello", MODE="ok",
                HEAD_LOG=str(root / "head"), REPORT=str(report))
@@ -172,15 +196,26 @@ echo https://github.com/example/repo/pull/7
     pr = (root / "prs").read_text()
     assert pr.count("pr create") == 1 and "--base stable" in pr
     assert "https://linear.app/test/1" in pr and "Added greeting" in pr
+    assert "Independent verification — Passed" in pr, pr
+    assert f"Checking greeting at {git('rev-parse', branch)}" in pr
+    assert f"Trusted base `{git('rev-parse', 'stable')}`" in pr
     assert "Approve" in report.read_text()
     assert git("rev-parse", branch) in report.read_text()
     states[1] = "Todo"
     env["GREETING"] = "goodbye"
     poll()
+    pr = (root / "prs").read_text().split("pr create")[-1]
+    assert "Independent verification — Failed" in pr, pr
+    assert "bin/verify exited with status 1" in pr
     assert "Changes required" in report.read_text()
     assert "greeting.txt:1 contains goodbye" in report.read_text()
     assert len(git("ls-remote", "--heads", "origin").splitlines()) == 3
     assert len(comments) == 4
+    states[1] = "Todo"
+    (root / "no-evidence").touch()
+    poll()
+    assert "Independent verification — Unavailable" in (root / "prs").read_text().split("pr create")[-1]
+    (root / "no-evidence").unlink()
     for mode in ("error", "empty", "stale", "unpublished"):
         states[1] = "Todo"
         env.update(MODE=mode, GREETING="hello")
@@ -194,4 +229,14 @@ echo https://github.com/example/repo/pull/7
             assert "No recommendation" in report.read_text()
             assert "Approve" not in report.read_text()
         assert len(git("worktree", "list").splitlines()) == 1
+    # Advance the target after the worker has fetched its trusted base.
+    hook = repo / ".git/hooks/pre-push"
+    hook.write_text(f'#!/bin/sh\ngit --git-dir="$2" update-ref refs/heads/stable {branch}\n')
+    hook.chmod(0o700)
+    states[1] = "Todo"
+    env.update(MODE="ok")
+    poll()
+    pr = (root / "prs").read_text().split("pr create")[-1]
+    assert "Independent verification — Stale" in pr, pr
+    assert "Independent verification — Passed" not in pr
     server.shutdown()

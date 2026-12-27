@@ -1,0 +1,8 @@
+FROM docker.io/library/rust:1-bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends cmake git python3 \
+    && rm -rf /var/lib/apt/lists/* \
+    && rustup component add rustfmt clippy
+WORKDIR /deps
+COPY Cargo.toml Cargo.lock ./
+RUN mkdir src && touch src/main.rs && cargo fetch --locked
+ENV CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=2

@@ -40,19 +40,37 @@ pub fn publish(
     base: &str,
     issue: &Issue,
     changes: &Changes,
-) -> Result<Option<String>> {
+) -> Result<Option<(String, &'static str)>> {
     if !changes.changed {
         return Ok(None);
     }
 
+    let report = crate::verify::check(repo, changes);
     // The checkout may be on an unrelated branch. Push only the completed run.
     let head = format!("refs/heads/{}", changes.branch);
-    execute(repo, "git", &["push", "origin", &format!("{head}:{head}")])?;
+    execute(
+        repo,
+        "git",
+        &["push", "origin", &format!("{}:{head}", changes.head)],
+    )?;
 
+    let target = format!("refs/heads/{base}");
+    let refs = execute(repo, "git", &["ls-remote", "origin", &target, &head])?;
+    let matches = |oid: &str, name: &str| refs.lines().any(|line| line == format!("{oid}\t{name}"));
+    let status = if matches(&changes.base, &target) && matches(&changes.head, &head) {
+        report.status
+    } else {
+        "Stale"
+    };
     let title = format!("{}: {}", issue.identifier, issue.title);
     let body = format!(
-        "Linear issue: [{}]({})\n\n## Summary\n\n{}",
-        issue.identifier, issue.url, changes.summary
+        "Linear issue: [{}]({})\n\n## Independent verification — {status}\n\n\
+         Trusted base `{}`  \nCandidate `{}`\n\n\
+         Use this result only while both commits match. If unavailable or stale, check the worker image and rerun the trusted base script before merging.\n\n\
+         **bin/verify output** (stops at the first failure)\n\n```text\n{}\n```\n\n## Summary\n\n{}",
+        issue.identifier, issue.url, changes.base, changes.head,
+        if report.evidence.trim().is_empty() { "No output captured." } else { &report.evidence },
+        changes.summary
     );
     let output = execute(
         repo,
@@ -70,7 +88,7 @@ pub fn publish(
             &body,
         ],
     )?;
-    Ok(Some(pr_url(&output)?))
+    Ok(Some((pr_url(&output)?, status)))
 }
 
 #[cfg(test)]

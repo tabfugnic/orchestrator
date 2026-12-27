@@ -22,6 +22,32 @@ Omit `--once` to repeat after POLL_SECONDS (default 60). Each poll can claim one
 
 Run **one worker per team**. Linear's read and update are separate requests. Concurrent workers can claim the same issue, and a human edit between requests can be overwritten. No local queue or execution history is maintained. After interruption, inspect In Progress issues manually before moving one back to Todo for another attempt.
 
+## Prepare independent verification
+
+1. Install rootless Podman on the Linux worker with cgroup v2. Use a dedicated
+   account. Check that Podman has no default secret mounts or injected credentials.
+2. As that account, build the offline image from a clean, human-approved
+   checkout before starting the worker. Repeat after approved changes to the
+   toolchain or dependencies. This step needs network access.
+
+   ```sh
+   podman build -f Containerfile.verify -t localhost/orchestrator-verify:latest .
+   ```
+
+3. Check the first PR for **Independent verification**. The worker copies
+   the fetched base and candidate Git snapshots into a disposable container.
+   It runs the base's `bin/verify` with the base commit ID in a clean candidate
+   checkout. The container has no external network, worker checkout or shared
+   Cargo cache. Each run has 4 GiB of memory and 20 minutes.
+
+The PR includes both commit IDs and the last 12,000 bytes of combined script
+output. **Failed** means the script stopped at a failed step. **Unavailable**
+means the worker could not confirm completion. Check Podman, the local image,
+the time limit and the base script. **Stale** means a remote revision changed.
+Compare both IDs with GitHub before relying on a pass. For missing or outdated
+evidence, repeat the trusted procedure in an isolated environment on the
+current pair. The worker still opens the PR for a human decision.
+
 ## Required verification
 
 From the repository root, run `./bin/verify` with rustfmt and Clippy installed
@@ -49,8 +75,8 @@ After opening a PR the worker starts a fresh, ephemeral, read-only Codex session
 Use a CLI supporting `--ephemeral`, `--ignore-user-config` and `--no-read-memories`.
 The reviewer gets the original issue and the fetched base's REVIEW.md in a
 detached base checkout. It inspects the proposed commit through Git. This is
-static review. The worker supplies no independent verification results and
-the reviewer should flag missing required evidence for human judgment.
+static review. The reviewer receives the verification status. Read the supporting
+output in the PR body.
 
 Grant GitHub CLI permission to read and comment on PRs. The worker checks the
 PR head before and after review and posts an advisory comment with both commit
@@ -59,7 +85,7 @@ do not trigger another review. A stale or failed review produces a warning
 instead of a recommendation. If posting fails, check Linear for the PR link.
 The worker never submits a binding review or changes the PR in response.
 
-The integration test requires Python 3 and loopback networking. It uses real Git and lineark-sdk with stand-ins for Linear, Codex and GitHub. For a live check, keep one control issue in Backlog and move a sample issue to Todo. Run twice with `--once` and follow the single PR link in Linear to verify the diff.
+The integration test requires Python 3 and loopback networking. It uses real Git and lineark-sdk with stand-ins for Linear, Codex, Podman and GitHub. For a live check, keep one control issue in Backlog and move a sample issue to Todo. Run twice with `--once` and follow the single PR link in Linear to verify the diff.
 
 ## Linux user service
 
