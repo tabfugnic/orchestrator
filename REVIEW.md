@@ -4,6 +4,35 @@ Evaluate the proposed change for the human deciding whether to accept it.
 Reach your own conclusion from the code and evidence. A passing test suite
 cannot establish that the design is clear or that every requirement is met.
 
+## Required verification
+
+Humans own `bin/verify`, this guide and all `AGENTS.md` instructions. Use
+their versions from the human-approved base commit. Set `BASE` to that
+commit's full Git ID independently of the builder. From the root of a clean
+candidate checkout in a trusted build environment, run the base script
+against the candidate files.
+
+```sh
+(
+    set -eu
+    verifier=$(mktemp)
+    trap 'rm -f "$verifier"' EXIT
+    git show "${BASE:?set BASE to the approved commit}:bin/verify" > "$verifier"
+    sh "$verifier" "$BASE"
+)
+```
+
+The base script stops before Cargo if the candidate changes protected
+instructions, the verifier, Cargo manifest, lockfile, Cargo configuration,
+build script, toolchain selection, rustfmt or Clippy settings. Report any
+such change for explicit human approval in a separate baseline update.
+If the base lacks a verifier, humans must review and adopt the initial
+script first. Never substitute the candidate script for missing evidence.
+
+Inspect test and source changes for removed assertions, skipped tests and
+lint suppressions. A successful local run alone cannot establish independent
+verification.
+
 ## Gather context
 
 - Read the original Linear issue and its acceptance criteria. Consult the

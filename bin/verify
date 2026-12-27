@@ -1,0 +1,27 @@
+#!/bin/sh
+# Run from the repository root. Reviewers supply the trusted base commit.
+set -eu
+
+if [ "$#" -gt 1 ]; then
+    echo "usage: bin/verify [base-commit]" >&2
+    exit 2
+fi
+
+if [ "$#" -eq 1 ]; then
+    base=$(git rev-parse --verify --end-of-options "$1^{commit}")
+    set -- bin/verify REVIEW.md ':(glob)**/AGENTS.md' Cargo.toml Cargo.lock \
+        .cargo rust-toolchain rust-toolchain.toml ':(glob)**/rustfmt.toml' ':(glob)**/.rustfmt.toml' \
+        clippy.toml .clippy.toml build.rs
+    changed=$(git diff --name-only "$base" -- "$@")
+    added=$(git ls-files --others -- "$@")
+    if [ -n "$changed$added" ]; then
+        echo "Protected verification inputs require human review:" >&2
+        printf '%s\n' "$changed" "$added" >&2
+        exit 1
+    fi
+fi
+
+cargo fmt --all -- --check
+cargo build --locked
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
