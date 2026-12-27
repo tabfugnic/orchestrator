@@ -35,6 +35,32 @@ for the build, lint and test steps. Any failed step stops verification.
 
 For independent review, use the [trusted base procedure](REVIEW.md#required-verification).
 
+### Independent PR verification
+
+Once humans have adopted [Independent verification](.github/workflows/verify.yml)
+on the default branch, a reviewer can select it under **Actions → Run workflow**.
+Choose the approved default branch and enter the open PR number. The PR must
+target that branch. The reviewer needs Actions dispatch access and the repository
+must allow the reporting job to comment on PRs.
+
+The workflow resolves the PR once, checks out that head SHA on a fresh hosted
+runner with read-only access and runs the default branch commit's `bin/verify`.
+The candidate never supplies the workflow or verifier. A separate job comments
+with both commits, each outcome and a link to that run attempt. Expand the
+Cargo groups in **Run the approved base verifier** for command output.
+
+Before relying on a comment, confirm the linked run used the approved workflow
+and base, compare both SHAs with the current PR and inspect the logs. Comments
+are snapshots. Dispatch again after either revision changes. A missing report,
+expired logs, cancellation or an unrun check leaves verification incomplete.
+Review protected input changes separately as described in the reviewer guide.
+The workflow neither edits the proposal nor approves or merges it.
+
+To exercise both outcomes, dispatch on a documentation-only PR, then on a
+test PR with an unformatted Rust function such as `fn   example(){}` in
+`src/main.rs`. Expect four passes on the first and a formatting diff with
+three unrun checks on the second.
+
 ## Execution
 
 Install Git 2.29+ and Codex CLI, configure Git identity and origin access, then run `codex login`. The worker fetches BASE_BRANCH (default main) from origin. It runs `codex exec --sandbox workspace-write` with the requirements and repository instructions. It removes the temporary checkout and keeps the local branch under `codex/<identifier>-run-<random suffix>`. Failures are logged with the issue identifier. Use a trusted repository and a dedicated account because worktrees share Git metadata. Inspect `git worktree list` after an interruption.

@@ -1,0 +1,127 @@
+name: Independent verification
+run-name: "Verify PR #${{ inputs.pr }}"
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+        type: string
+
+permissions: {}
+env:
+  PR: ${{ inputs.pr }}
+  REPO: ${{ github.repository }}
+
+jobs:
+  resolve:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      head: ${{ steps.resolve.outputs.head }}
+    steps:
+      - id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          [[ "$PR" =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$REPO/pulls/$PR" > pr.json
+          jq -e '.state == "open" and .base.ref == env.BASE_BRANCH and .base.sha == env.GITHUB_SHA' pr.json
+          echo "head=$(jq -er .head.sha pr.json)" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      HEAD_SHA: ${{ needs.resolve.outputs.head }}
+    outputs:
+      fmt: ${{ steps.check.outputs.fmt }}
+      build: ${{ steps.check.outputs.build }}
+      clippy: ${{ steps.check.outputs.clippy }}
+      test: ${{ steps.check.outputs.test }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.resolve.outputs.head }}
+          fetch-depth: 0
+          persist-credentials: false
+      - id: check
+        name: Run the approved base verifier
+        shell: bash
+        run: |
+          echo "Checking $HEAD_SHA against $GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git show "$GITHUB_SHA:bin/verify" > "$RUNNER_TEMP/verify"
+
+          # Trace the base script's actual calls and preserve its fail-fast behavior.
+          cargo() {
+            local check=$1 rc=0
+            if [[ "$check" == fmt || "$check" == clippy ]]; then
+              command cargo "$check" --version
+            fi
+            echo "::group::cargo $*"
+            env -u GITHUB_OUTPUT -u GITHUB_ENV -u GITHUB_PATH cargo "$@" || rc=$?
+            echo "::endgroup::"
+            if (( rc == 0 )); then
+              echo "$check=passed" >> "$GITHUB_OUTPUT"
+            elif (( rc != 126 && rc != 127 )); then
+              echo "$check=failed" >> "$GITHUB_OUTPUT"
+            fi
+            return "$rc"
+          }
+          source "$RUNNER_TEMP/verify" "$GITHUB_SHA"
+
+  report:
+    needs: [resolve, verify]
+    if: always() && needs.resolve.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Link evidence on the PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ needs.resolve.outputs.head }}
+          RESULT: ${{ needs.verify.result }}
+          FMT: ${{ needs.verify.outputs.fmt }}
+          BUILD: ${{ needs.verify.outputs.build }}
+          CLIPPY: ${{ needs.verify.outputs.clippy }}
+          TEST: ${{ needs.verify.outputs.test }}
+        run: |
+          current=$(gh api "repos/$REPO/pulls/$PR" --jq '[.head.sha, .base.sha] | join(" ")')
+          outcome() {
+            case "$1" in
+              passed|failed) echo "$1" ;;
+              *) echo 'not run or no result' ;;
+            esac
+          }
+          if [[ "$current" != "$HEAD_SHA $GITHUB_SHA" ]]; then
+            status="Stale — revisions changed"
+          elif [[ "$RESULT" == success && "$FMT $BUILD $CLIPPY $TEST" == 'passed passed passed passed' ]]; then
+            status="Passed"
+          elif [[ " $FMT $BUILD $CLIPPY $TEST " == *" failed "* ]]; then
+            status="Failed"
+          else
+            status="Incomplete — inspect setup and protected inputs"
+          fi
+          gh pr comment "$PR" --repo "$REPO" --body-file - <<REPORT
+          ### Independent verification — $status
+          Head \`$HEAD_SHA\` against base \`$GITHUB_SHA\`
+
+          | Check | Outcome |
+          | --- | --- |
+          | Formatting | $(outcome "$FMT") |
+          | Build | $(outcome "$BUILD") |
+          | Clippy | $(outcome "$CLIPPY") |
+          | Tests | $(outcome "$TEST") |
+
+          [Verifier and command logs]($GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT) · Job result: $RESULT
+
+          Valid only for the listed head and base while logs are available. Humans decide whether to merge.
+          REPORT
