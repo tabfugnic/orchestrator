@@ -50,7 +50,7 @@ libraries in `/usr`, `/bin`, `/lib` and `/lib64` read-only. Keep credentials
 out of these directories and the optional tool directory below. The worker
 never falls back to running the checks directly on the host.
 
-For this repository, install Git, Python 3, a C linker and a standalone
+For this repository, install Git, a C linker and a standalone
 Rust toolchain with rustfmt and Clippy in the system paths or under
 `/opt/orchestrator-verify/bin`. Rustup proxies that depend on your home
 directory cannot find their toolchain inside the sandbox.
@@ -135,11 +135,19 @@ a claimed issue automatically. Before returning an issue to **Todo**, check
 target clone, run `git worktree list` and `git branch --list 'codex/*'`
 to find unfinished work.
 
+## Develop the orchestrator
+
+Use Rust for the orchestrator, its tests and its supporting tools. Prefer the
+Rust standard library and existing dependencies. Get human approval before
+implementing a change that introduces another language or dependency.
+Projects the worker manages may use Python or any other language for their
+own checks.
+
 ## Required verification
 
 From the repository root, run `./bin/verify` with rustfmt and Clippy installed
 (`rustup component add rustfmt clippy`). The worker integration test also needs
-Git, Python 3 and loopback networking. It uses real Git and `lineark-sdk`
+Git and loopback networking. It uses real Git and `lineark-sdk`
 with stand-ins for Linear, Codex and GitHub. No live credentials are needed.
 
 The [verification script](bin/verify) checks formatting without rewriting files,
