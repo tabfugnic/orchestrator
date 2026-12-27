@@ -22,7 +22,50 @@ Omit `--once` to repeat after POLL_SECONDS (default 60). Each poll can claim one
 
 Run **one worker per team**. Linear's read and update are separate requests. Concurrent workers can claim the same issue, and a human edit between requests can be overwritten. No local queue or execution history is maintained. After interruption, inspect In Progress issues manually before moving one back to Todo for another attempt.
 
-Run `cargo test --locked` for team scope, readiness and workflow state tests.
+## Required verification
+
+Human maintainers own the checks and protected paths in `verify.sh` on the
+trusted base branch. From the repository root, run `bash verify.sh --local`
+during development. Install rustfmt and Clippy with
+`rustup component add rustfmt clippy`. The integration test needs Git,
+Python 3 and loopback networking. No live service credentials are needed.
+
+All four commands must exit successfully, in order.
+
+```bash
+cargo fmt --all -- --check
+cargo build --locked
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+```
+
+### Reviewing a candidate
+
+Local results are advisory. Before accepting a change, a human reviewer
+must obtain the full base commit ID independently from the trusted branch
+and use a fresh, isolated clone at the proposed commit with that base
+available. Use a trusted toolchain and environment without credentials.
+Run the following in Bash from the clone root, using these instructions
+from the base and setting `BASE` to that trusted ID.
+
+```bash
+policy=$(git show "${BASE:?set BASE to the trusted commit}:verify.sh") &&
+  bash -c "$policy" verify.sh --review "$BASE"
+```
+
+Review stops before Cargo if the checkout contains local files or changes,
+or if the proposal adds, removes or modifies protected paths. These cover
+the script, README, repository instructions, Git attributes, GitHub automation, Cargo
+configuration, manifest, lockfile, build script, Rust toolchain and lint
+or formatting settings, and integration tests. Treat a missing policy or
+any failure as unverified. Never fall back to the candidate's script.
+
+Maintainers must review protected changes separately and explicitly adopt
+them on the trusted branch before evaluating dependent work against a new
+base. This includes the initial adoption of this policy. Review inline test
+and lint changes in Rust source manually. The script checks configuration
+integrity at startup and does not sandbox candidate code. The worker
+continues to open PRs for human review without enforcing this gate.
 
 ## Execution
 
