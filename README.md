@@ -22,7 +22,18 @@ Omit `--once` to repeat after POLL_SECONDS (default 60). Each poll can claim one
 
 Run **one worker per team**. Linear's read and update are separate requests. Concurrent workers can claim the same issue, and a human edit between requests can be overwritten. No local queue or execution history is maintained. After interruption, inspect In Progress issues manually before moving one back to Todo for another attempt.
 
-Run `cargo test --locked` for team scope, readiness and workflow state tests.
+## Required verification
+
+From the repository root, run `./bin/verify` with rustfmt and Clippy installed
+(`rustup component add rustfmt clippy`). The worker integration test also needs
+Git, Python 3 and loopback networking. No live service credentials are needed.
+
+The [verification script](bin/verify) checks formatting without rewriting files,
+builds the orchestrator, runs Clippy on all targets with warnings treated as
+errors, and runs unit and integration tests. Cargo uses the committed lockfile
+for the build, lint and test steps. Any failed step stops verification.
+
+For independent review, use the [trusted base procedure](REVIEW.md#required-verification).
 
 ## Execution
 
