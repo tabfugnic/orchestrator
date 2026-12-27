@@ -50,6 +50,9 @@ verification.
    failure cases? Look for unnecessary abstractions, hidden state and duplicated
    decisions. Suggest a simpler approach when it preserves required behavior.
    Explain the maintenance risk behind any request for changes.
+   Check changed text and sample generated output against the plain-language
+   guidance in [AGENTS.md](AGENTS.md). Flag unclear wording and any change
+   that breaks a format or message other tools depend on.
 2. **Correctness.** Trace each acceptance criterion through the implementation.
    Check boundary cases, errors and regressions in existing behavior. For a
    suspected defect, describe an input or sequence that exposes it and check
