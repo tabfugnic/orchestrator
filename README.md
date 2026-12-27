@@ -39,6 +39,35 @@ command arguments and diagnostic output.
 3. Run `gh auth login` with access to create, read and comment on PRs.
    In the clone, check that `gh repo view` shows the repository at `origin`.
 4. Run `codex login` as the worker account.
+5. [Prepare the verification sandbox](#prepare-the-verification-sandbox).
+
+## Prepare the verification sandbox
+
+Use Linux with Bubblewrap (`bwrap`), GNU `timeout` and permission to create
+user and network namespaces. The worker starts with an empty environment,
+a private network and a fresh checkout. It mounts the system tools and
+libraries in `/usr`, `/bin`, `/lib` and `/lib64` read-only. Keep credentials
+out of these directories and the optional tool directory below. The worker
+never falls back to running the checks directly on the host.
+
+For this repository, install Git, Python 3, a C linker and a standalone
+Rust toolchain with rustfmt and Clippy in the system paths or under
+`/opt/orchestrator-verify/bin`. Rustup proxies that depend on your home
+directory cannot find their toolchain inside the sandbox.
+
+Cargo runs offline. From a trusted base checkout, have an administrator
+prepare a dedicated `/opt/orchestrator-verify` directory. With write access
+to that directory, run the following and repeat when the lockfile changes.
+
+```sh
+cargo vendor --locked /opt/orchestrator-verify/vendor > /opt/orchestrator-verify/config.toml
+```
+
+Keep this directory read-only for the worker. The sandbox copies the
+configuration into a temporary Cargo home. Run `cargo test --test worker`
+on the host to exercise the PR flow. When Bubblewrap can create namespaces,
+the test checks passing and failing candidates. Otherwise it checks that
+the worker reports verification as unavailable.
 
 ## Run one poll
 
@@ -77,10 +106,17 @@ issue requiring a file change in **Todo**. Run the worker twice with
    `codex exec --sandbox workspace-write` with the issue and repository
    instructions. It commits changes, removes the worktree and keeps the
    local branch `codex/<identifier>-run-<random suffix>`.
-2. If the files changed, the worker pushes that branch and opens a PR.
+2. If files changed, the worker runs the fetched base’s `bin/verify` with
+   the base commit ID against the exact candidate. It pushes that commit
+   and opens a PR even if checks fail or cannot run. The PR shows both
+   commit IDs, the script result and up to the last 12,000 bytes of output.
+   **Unavailable** includes setup errors and the 20-minute timeout.
+   **Stale** means the base changed before publication. Compare both IDs
+   before merging and rerun checks for any new revision.
+
    A fresh, read-only Codex session uses the fetched base's `REVIEW.md`
    and the original issue to inspect the proposed commit through Git from
-   a detached base worktree. It receives no independent verification results.
+   a detached base worktree. It receives the verification status only.
    Check [verification evidence](REVIEW.md#required-verification) separately.
 3. The worker checks the PR head before and after review. It posts an
    advisory PR comment with both commit IDs or a warning if review failed
