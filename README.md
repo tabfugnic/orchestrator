@@ -1,12 +1,54 @@
 # Orchestrator
 
-Linear owns pending work. When idle, the worker looks up one **Todo** issue in the configured team and moves it to the team's **In Progress** state. Only a confirmed update produces a work request. Each claim starts a local Codex run in a temporary Git worktree.
+The worker claims one Linear issue at a time, runs Codex in a temporary Git
+worktree and opens a GitHub pull request (PR) if the files change. The issue
+stays **In Progress** for a human to review. The worker never merges a PR.
 
-## Setup
+To check a change locally, go to [Required verification](#required-verification).
+To evaluate a PR, follow the [independent reviewer guide](REVIEW.md).
 
-Use Rust 1.90+ and a Linear personal API key with issue read and update access. Copy the team UUID using Linear's Copy model UUID action. Replace `LINEAR_PROJECT_ID` with `LINEAR_TEAM_ID` when upgrading. Review the team's Todo list before starting. All Todo issues in the team are eligible, including standalone issues and issues in any project. Projects provide planning and review context only.
+## Prepare the Linear team
 
-Set **Backlog** as the team's default and have a human move approved issues to **Todo**. The worker checks the current state only, so disable automated transitions to Todo.
+1. Check that the team has states named exactly **Todo** and **In Progress**.
+   Set **Backlog** as the default. Disable automatic moves to **Todo** so a
+   human decides which issues are ready.
+2. Use **Copy model UUID** on the team in Linear. Set `LINEAR_TEAM_ID` to
+   that UUID. When upgrading, replace `LINEAR_PROJECT_ID` with this setting.
+3. Review the team's **Todo** list before starting. Every issue there is
+   eligible, including standalone issues and issues in any project. Projects
+   provide planning and review context only.
+4. Create a Linear personal API key that can read and update issues and
+   post comments.
+
+**Run only one worker per team.** The worker reads an issue and moves it to
+**In Progress** in separate requests. Two workers could claim the same issue,
+and the update could overwrite a human edit. Work starts only after Linear
+confirms the issue ID and new state.
+
+## Prepare the worker account
+
+Use a dedicated account and a dedicated clone of a trusted repository.
+Worktrees share Git metadata. Keep tokens out of the origin URL, repository,
+command arguments and diagnostic output.
+
+1. Install Rust 1.90+, Git 2.29+, GitHub CLI (`gh`) and Codex CLI. The
+   reviewer needs `--ephemeral`, `--ignore-user-config` and `--no-read-memories`.
+2. In the target clone, configure Git identity and noninteractive fetch and
+   push access to `origin`. Check that the base branch contains a nonempty
+   `REVIEW.md` for the automated reviewer.
+3. Run `gh auth login` with access to create, read and comment on PRs.
+   In the clone, check that `gh repo view` shows the repository at `origin`.
+4. Run `codex login` as the worker account.
+
+## Run one poll
+
+For continuous operation on Linux, you can skip this example and
+[install the user service](#linux-user-service).
+
+**This is a live run.** Stop any service polling the same team first.
+From the orchestrator source directory, use Bash and replace the clone path
+and team UUID below. Leave `LINEAR_ENDPOINT` unset for normal use. It
+overrides `https://api.linear.app/graphql` for testing and receives the key.
 
 ```bash
 cargo build --release --locked
@@ -14,19 +56,55 @@ export REPO_PATH=/absolute/path/to/clone
 export BASE_BRANCH=main
 export LINEAR_TEAM_ID='your-team-uuid'
 read -rsp 'Linear API key> ' LINEAR_API_KEY
+echo
 export LINEAR_API_KEY
 ./target/release/orchestrator --once
 ```
 
-Omit `--once` to repeat after POLL_SECONDS (default 60). Each poll can claim one issue. Linear requests use lineark-sdk. LINEAR_ENDPOINT overrides https://api.linear.app/graphql for testing and receives the key.
+With no eligible issue, the worker exits silently. Without `--once`, it
+waits `POLL_SECONDS` after each poll, including after errors, then polls
+again. Use a positive whole number of seconds (default 60).
+`BASE_BRANCH` defaults to `main`.
 
-Run **one worker per team**. Linear's read and update are separate requests. Concurrent workers can claim the same issue, and a human edit between requests can be overwritten. No local queue or execution history is maintained. After interruption, inspect In Progress issues manually before moving one back to Todo for another attempt.
+For a live check, keep a control issue in **Backlog** and put only one sample
+issue requiring a file change in **Todo**. Run the worker twice with
+`--once`. Expect the sample in **In Progress**, the control still in
+**Backlog** and one PR. Follow the link in Linear to check the diff.
+
+## Check the result
+
+1. The worker fetches the base branch from `origin` and runs
+   `codex exec --sandbox workspace-write` with the issue and repository
+   instructions. It commits changes, removes the worktree and keeps the
+   local branch `codex/<identifier>-run-<random suffix>`.
+2. If the files changed, the worker pushes that branch and opens a PR.
+   A fresh, read-only Codex session uses the fetched base's `REVIEW.md`
+   and the original issue to inspect the proposed commit through Git from
+   a detached base worktree. It receives no independent verification results.
+   Check [verification evidence](REVIEW.md#required-verification) separately.
+3. The worker checks the PR head before and after review. It posts an
+   advisory PR comment with both commit IDs or a warning if review failed
+   or became stale. Compare both IDs with the current revisions. Later
+   pushes do not trigger another review. The worker does not submit a
+   binding review or edit the PR in response.
+4. Check Linear for the PR link, a no-change report or a failure message.
+   If the PR comment failed, look for the link in Linear. If reporting
+   failed, check GitHub and the available worker logs.
+
+## Recover after an interruption
+
+The worker keeps no local queue or run history. It does not resume or retry
+a claimed issue automatically. Before returning an issue to **Todo**, check
+**In Progress** in Linear and search GitHub for an existing PR. In the
+target clone, run `git worktree list` and `git branch --list 'codex/*'`
+to find unfinished work.
 
 ## Required verification
 
 From the repository root, run `./bin/verify` with rustfmt and Clippy installed
 (`rustup component add rustfmt clippy`). The worker integration test also needs
-Git, Python 3 and loopback networking. No live service credentials are needed.
+Git, Python 3 and loopback networking. It uses real Git and `lineark-sdk`
+with stand-ins for Linear, Codex and GitHub. No live credentials are needed.
 
 The [verification script](bin/verify) checks formatting without rewriting files,
 builds the orchestrator, runs Clippy on all targets with warnings treated as
@@ -35,46 +113,20 @@ for the build, lint and test steps. Any failed step stops verification.
 
 For independent review, use the [trusted base procedure](REVIEW.md#required-verification).
 
-## Execution
-
-Install Git 2.29+ and Codex CLI, configure Git identity and origin access, then run `codex login`. The worker fetches BASE_BRANCH (default main) from origin. It runs `codex exec --sandbox workspace-write` with the requirements and repository instructions. It removes the temporary checkout and keeps the local branch under `codex/<identifier>-run-<random suffix>`. Failures are logged with the issue identifier. Use a trusted repository and a dedicated account because worktrees share Git metadata. Inspect `git worktree list` after an interruption.
-
-## Human review
-
-Follow the [independent reviewer guide](REVIEW.md) when evaluating agent-produced changes.
-
-Install GitHub CLI, run `gh auth login`, verify that `gh repo view` matches origin and configure noninteractive pushes. Grant the Linear key permission to comment. The worker pushes changes, opens a PR and comments with its URL. No changes or a failed run also produce a comment. The issue stays In Progress for human review. Check logs and GitHub if reporting fails. There is no automatic retry or merge.
-
-After opening a PR the worker starts a fresh, ephemeral, read-only Codex session.
-Use a CLI supporting `--ephemeral`, `--ignore-user-config` and `--no-read-memories`.
-The reviewer gets the original issue and the fetched base's REVIEW.md in a
-detached base checkout. It inspects the proposed commit through Git. This is
-static review. The worker supplies no independent verification results and
-the reviewer should flag missing required evidence for human judgment.
-
-Grant GitHub CLI permission to read and comment on PRs. The worker checks the
-PR head before and after review and posts an advisory comment with both commit
-IDs. Compare them to the current revisions before relying on it. Later pushes
-do not trigger another review. A stale or failed review produces a warning
-instead of a recommendation. If posting fails, check Linear for the PR link.
-The worker never submits a binding review or changes the PR in response.
-
-The integration test requires Python 3 and loopback networking. It uses real Git and lineark-sdk with stand-ins for Linear, Codex and GitHub. For a live check, keep one control issue in Backlog and move a sample issue to Todo. Run twice with `--once` and follow the single PR link in Linear to verify the diff.
-
 ## Linux user service
 
 Run these commands from the source directory as the account configured above.
-Use a dedicated clone with a credential-free origin URL. Keep credentials in
-the account's credential helpers and CLI login stores. Never put tokens in the
-unit, command arguments, repository or diagnostic output.
+Use the account's credential helpers and CLI login stores. Keep tokens out
+of the [unit file](systemd/orchestrator.service).
 
 ```bash
 cargo build --release --locked
 install -Dm755 target/release/orchestrator ~/.local/bin/orchestrator
 install -Dm644 systemd/orchestrator.service ~/.config/systemd/user/orchestrator.service
 install -d -m700 ~/.config/orchestrator
-# First install only. Repeating this copy overwrites the local configuration.
-install -m600 systemd/worker.env.example ~/.config/orchestrator/worker.env
+if [ ! -e ~/.config/orchestrator/worker.env ]; then
+  install -m600 systemd/worker.env.example ~/.config/orchestrator/worker.env
+fi
 systemctl --user daemon-reload
 ```
 
@@ -122,7 +174,7 @@ process restarts after 30 seconds.
 work to finish when possible. `systemctl --user stop orchestrator.service`
 stays stopped until explicitly started or the enabled unit starts at the next
 user manager startup. Use `disable --now` instead to prevent future autostart.
-Review interrupted issues, worktrees, branches and PRs manually. Restarting
-doesn't resume interrupted jobs. After a one-off run,
-use `systemctl --user start orchestrator.service` to resume polling.
-Restart a running service after editing worker.env to load the new values.
+If a run stopped early, [check for unfinished work](#recover-after-an-interruption).
+After a one-off run, use `systemctl --user start orchestrator.service` to resume polling.
+After editing `worker.env`, run `systemctl --user restart orchestrator.service`
+when the worker is idle to load the new values.
