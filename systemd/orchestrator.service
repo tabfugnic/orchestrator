@@ -1,0 +1,14 @@
+[Unit]
+Description=Poll Linear for orchestrator work
+
+[Service]
+Type=exec
+Environment=PATH=%h/.local/bin:%h/.cargo/bin:/usr/local/bin:/usr/bin:/bin
+Environment=GIT_TERMINAL_PROMPT=0
+EnvironmentFile=%h/.config/orchestrator/worker.env
+ExecStart=%h/.local/bin/orchestrator
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=default.target

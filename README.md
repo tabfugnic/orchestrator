@@ -18,7 +18,7 @@ export LINEAR_API_KEY
 
 Omit `--once` to repeat after POLL_SECONDS (default 60). Each poll can claim one issue. Linear requests use lineark-sdk. LINEAR_ENDPOINT overrides https://api.linear.app/graphql for testing and receives the key.
 
-Run **one worker per project**. Linear's read and update are separate requests. Concurrent workers can claim the same issue, and a human edit between requests can be overwritten. No local queue or execution history is maintained. After interruption, inspect In Progress issues manually before moving one back to Todo for another attempt.
+Run **one worker per project**. For continuous operation on Linux, [install the systemd user service](systemd/README.md). Stop it before running `--once` against that project. Linear's read and update are separate requests. Concurrent workers can claim the same issue, and a human edit between requests can be overwritten. No local queue or execution history is maintained. After interruption, inspect In Progress issues manually before moving one back to Todo for another attempt.
 
 Run `cargo test --locked` for project scope, readiness and workflow state tests.
 
