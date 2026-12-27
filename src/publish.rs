@@ -3,7 +3,7 @@ use anyhow::{ensure, Context, Result};
 use std::path::Path;
 use std::process::Command;
 
-fn execute(repo: &Path, program: &str, args: &[&str]) -> Result<String> {
+pub(crate) fn execute(repo: &Path, program: &str, args: &[&str]) -> Result<String> {
     let output = Command::new(program)
         .current_dir(repo)
         .args(args)
@@ -99,6 +99,8 @@ mod tests {
             branch: "sample".into(),
             summary: "Already implemented".into(),
             changed: false,
+            head: String::new(),
+            base: String::new(),
         };
         let empty = tempfile::tempdir().unwrap();
         assert_eq!(

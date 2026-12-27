@@ -45,6 +45,20 @@ Follow the [independent reviewer guide](REVIEW.md) when evaluating agent-produce
 
 Install GitHub CLI, run `gh auth login`, verify that `gh repo view` matches origin and configure noninteractive pushes. Grant the Linear key permission to comment. The worker pushes changes, opens a PR and comments with its URL. No changes or a failed run also produce a comment. The issue stays In Progress for human review. Check logs and GitHub if reporting fails. There is no automatic retry or merge.
 
+After opening a PR the worker starts a fresh, ephemeral, read-only Codex session.
+Use a CLI supporting `--ephemeral`, `--ignore-user-config` and `--no-read-memories`.
+The reviewer gets the original issue and the fetched base's REVIEW.md in a
+detached base checkout. It inspects the proposed commit through Git. This is
+static review. The worker supplies no independent verification results and
+the reviewer should flag missing required evidence for human judgment.
+
+Grant GitHub CLI permission to read and comment on PRs. The worker checks the
+PR head before and after review and posts an advisory comment with both commit
+IDs. Compare them to the current revisions before relying on it. Later pushes
+do not trigger another review. A stale or failed review produces a warning
+instead of a recommendation. If posting fails, check Linear for the PR link.
+The worker never submits a binding review or changes the PR in response.
+
 The integration test requires Python 3 and loopback networking. It uses real Git and lineark-sdk with stand-ins for Linear, Codex and GitHub. For a live check, keep one control issue in Backlog and move a sample issue to Todo. Run twice with `--once` and follow the single PR link in Linear to verify the diff.
 
 ## Linux user service
