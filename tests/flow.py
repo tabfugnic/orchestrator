@@ -82,6 +82,7 @@ with tempfile.TemporaryDirectory() as tmp, HTTPServer(("127.0.0.1", 0), Linear) 
     git("config", "user.name", "Worker")
     git("config", "user.email", "test@example.com")
     (repo / "AGENTS.md").write_text("Write hello to greeting.txt")
+    (repo / "REVIEW.md").write_text("Check the exact greeting")
     git("add", ".")
     git("commit", "-qm", "base")
     git("clone", "-q", "--bare", ".", str(origin))
@@ -94,25 +95,58 @@ test ! -e greeting.txt
 test -z "${LINEAR_API_KEY:-}"
 prompt=$(cat)
 echo "$prompt" | grep -q 'Follow the instructions'
+if test "$3" = read-only; then
+  test "$4" = --ephemeral
+  echo "$prompt" | grep -q 'Check the exact greeting'
+  if echo "$prompt" | grep -q 'Added greeting'; then exit 9; fi
+  head=$(cat "$HEAD_LOG")
+  echo "$prompt" | grep -q "git diff $(git rev-parse HEAD) $head"
+  case "$MODE" in
+    error) echo Approve; exit 1 ;;
+    empty) exit 0 ;;
+    stale) echo changed > "$HEAD_LOG" ;;
+  esac
+  if test "$(git show "$head:greeting.txt")" = hello; then
+    echo Approve
+    echo "Verified the exact greeting with git show."
+  else
+    echo "Changes required"
+    echo "greeting.txt:1 contains goodbye. Replace with hello to meet the request and check the first line."
+  fi
+  exit 0
+fi
+test "$3" = workspace-write
 echo "$prompt" | grep -q 'Write hello to greeting.txt'
 pwd >> "$TRACE"
 case "$prompt" in
-  *TEST-1*) echo hello > greeting.txt; echo 'Added greeting' ;;
+  *TEST-1*) echo "$GREETING" > greeting.txt; echo 'Added greeting' ;;
   *TEST-2*) echo 'Nothing to change' ;;
   *TEST-3*) echo partial > broken; echo 'agent error' >&2; exit 2 ;;
   *) exit 3 ;;
 esac
 """)
     stub("gh", """
-test "$1 $2" = 'pr create'
+case "$1 $2" in
+  'pr view') cat "$HEAD_LOG"; exit ;;
+  'pr comment')
+    test "$3" = https://github.com/example/repo/pull/7
+    test "$4" = --body
+    test "$MODE" != unpublished
+    echo "$5" > "$REPORT"
+    exit ;;
+  'pr create') git ls-remote origin "refs/heads/$4" | cut -f1 > "$HEAD_LOG" ;;
+  *) exit 1 ;;
+esac
 echo "$@" >> "$PR_LOG"
 echo https://github.com/example/repo/pull/7
 """)
+    report = root / "review"
     env = dict(os.environ, PATH=tmp + ":" + os.environ["PATH"], NO_PROXY="127.0.0.1",
                TRACE=str(root / "trace"), PR_LOG=str(root / "prs"),
                LINEAR_API_KEY="test-key", LINEAR_TEAM_ID=team,
                LINEAR_ENDPOINT=f"http://127.0.0.1:{server.server_port}/graphql", REPO_PATH=str(repo),
-               BASE_BRANCH="stable")
+               BASE_BRANCH="stable", GREETING="hello", MODE="ok",
+               HEAD_LOG=str(root / "head"), REPORT=str(report))
     poll(1)
     assert not (root / "trace").exists()
     # Even a successful mutation must confirm the requested state.
@@ -138,8 +172,26 @@ echo https://github.com/example/repo/pull/7
     pr = (root / "prs").read_text()
     assert pr.count("pr create") == 1 and "--base stable" in pr
     assert "https://linear.app/test/1" in pr and "Added greeting" in pr
+    assert "Approve" in report.read_text()
+    assert git("rev-parse", branch) in report.read_text()
     states[1] = "Todo"
+    env["GREETING"] = "goodbye"
     poll()
+    assert "Changes required" in report.read_text()
+    assert "greeting.txt:1 contains goodbye" in report.read_text()
     assert len(git("ls-remote", "--heads", "origin").splitlines()) == 3
     assert len(comments) == 4
+    for mode in ("error", "empty", "stale", "unpublished"):
+        states[1] = "Todo"
+        env.update(MODE=mode, GREETING="hello")
+        report.unlink()
+        poll(1)
+        assert "Independent review incomplete" in comments[-1]["body"]
+        assert "/pull/7" in comments[-1]["body"]
+        if mode == "unpublished":
+            assert not report.exists()
+        else:
+            assert "No recommendation" in report.read_text()
+            assert "Approve" not in report.read_text()
+        assert len(git("worktree", "list").splitlines()) == 1
     server.shutdown()

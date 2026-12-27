@@ -11,6 +11,8 @@ pub struct Changes {
     pub branch: String,
     pub summary: String,
     pub changed: bool,
+    pub base: String,
+    pub head: String,
 }
 
 fn checked(label: &str, output: Output) -> Result<String> {
@@ -30,7 +32,7 @@ fn checked(label: &str, output: Output) -> Result<String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
-fn git(dir: &Path, args: &[&str]) -> Result<String> {
+pub(crate) fn git(dir: &Path, args: &[&str]) -> Result<String> {
     let output = Command::new("git")
         .current_dir(dir)
         .args(args)
@@ -54,12 +56,18 @@ fn execute(dir: &Path, issue: &Issue) -> Result<String> {
          Repository instructions:\n{}\n\nLinear request {} ({})\n{}\n{}\n",
         instructions, issue.identifier, issue.url, issue.title, issue.description
     );
+    codex(dir, &prompt, &["--sandbox", "workspace-write"])
+}
+
+pub(crate) fn codex(dir: &Path, prompt: &str, options: &[&str]) -> Result<String> {
     let mut input = tempfile::tempfile()?;
     input.write_all(prompt.as_bytes())?;
     input.rewind()?;
     let output = Command::new("codex")
         .current_dir(dir)
-        .args(["exec", "--sandbox", "workspace-write", "-"])
+        .arg("exec")
+        .args(options)
+        .arg("-")
         .env_remove("LINEAR_API_KEY")
         .env_remove("LINEAR_TOKEN")
         .env_remove("GITHUB_TOKEN")
@@ -112,6 +120,8 @@ pub fn run(repo: &Path, base: &str, issue: &Issue) -> Result<Changes> {
             branch,
             summary,
             changed: !files.is_empty(),
+            base: start,
+            head: git(&temp, &["rev-parse", "HEAD"])?,
         })
     })();
     let cleanup = git(repo, &["worktree", "remove", "--force", path]);

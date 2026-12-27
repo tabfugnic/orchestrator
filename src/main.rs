@@ -1,5 +1,6 @@
 mod linear;
 mod publish;
+mod review;
 mod runner;
 
 use anyhow::{ensure, Context, Result};
@@ -23,11 +24,20 @@ async fn tick(linear: &LinearClient, repo: &std::path::Path, base: &str) -> Resu
         let request = issue.clone();
         let result = tokio::task::spawn_blocking(move || {
             let changes = runner::run(&checkout, &branch, &request)?;
-            publish::publish(&checkout, &branch, &request, &changes)
+            let Some(url) = publish::publish(&checkout, &branch, &request, &changes)? else {
+                return Ok(None);
+            };
+            let feedback = review::post(&checkout, &url, &request, &changes);
+            Ok::<_, anyhow::Error>(Some((url, feedback)))
         })
         .await?;
         let message = match result {
-            Ok(Some(url)) => format!("Ready for human review: {url}"),
+            Ok(Some((url, Err(error)))) => {
+                let message = format!("Independent review incomplete for {url}. Check the PR and worker logs before deciding.");
+                linear.comment(&issue.id, &message).await?;
+                return Err(error).context(message);
+            }
+            Ok(Some((url, Ok(())))) => format!("Ready for human review: {url}"),
             Ok(None) => "Codex completed without changes. No pull request was opened.".into(),
             Err(error) => {
                 if let Err(e) = linear.comment(
