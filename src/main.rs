@@ -2,6 +2,7 @@ mod linear;
 mod publish;
 mod review;
 mod runner;
+mod verify;
 
 use anyhow::{ensure, Context, Result};
 use linear::LinearClient;
@@ -24,10 +25,12 @@ async fn tick(linear: &LinearClient, repo: &std::path::Path, base: &str) -> Resu
         let request = issue.clone();
         let result = tokio::task::spawn_blocking(move || {
             let changes = runner::run(&checkout, &branch, &request)?;
-            let Some(url) = publish::publish(&checkout, &branch, &request, &changes)? else {
+            let Some((url, verification)) =
+                publish::publish(&checkout, &branch, &request, &changes)?
+            else {
                 return Ok(None);
             };
-            let feedback = review::post(&checkout, &url, &request, &changes);
+            let feedback = review::post(&checkout, &url, &request, &changes, verification);
             Ok::<_, anyhow::Error>(Some((url, feedback)))
         })
         .await?;

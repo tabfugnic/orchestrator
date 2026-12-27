@@ -83,8 +83,22 @@ with tempfile.TemporaryDirectory() as tmp, HTTPServer(("127.0.0.1", 0), Linear) 
     git("config", "user.email", "test@example.com")
     (repo / "AGENTS.md").write_text("Write hello to greeting.txt")
     (repo / "REVIEW.md").write_text("Check the exact greeting")
+    (repo / "bin").mkdir()
+    (repo / "bin/verify").write_text("""set -eu
+test -z "${LINEAR_API_KEY:-}${GH_TOKEN:-}${GITHUB_TOKEN:-}${PRIVATE_VALUE:-}"
+test ! -e local-only
+test ! -e "$PRIVATE_PATH_SENTINEL"
+echo "Checked $(git rev-parse HEAD) against $1"
+cat greeting.txt
+if grep -qx unavailable greeting.txt; then
+    echo "Missing test tool"
+    exit 127
+fi
+grep -qx hello greeting.txt
+""".replace("$PRIVATE_PATH_SENTINEL", str(repo / "local-only")))
     git("add", ".")
     git("commit", "-qm", "base")
+    base = git("rev-parse", "HEAD")
     git("clone", "-q", "--bare", ".", str(origin))
     git("remote", "add", "origin", str(origin))
     (repo / "local-only").write_text("private")
@@ -119,7 +133,9 @@ test "$3" = workspace-write
 echo "$prompt" | grep -q 'Write hello to greeting.txt'
 pwd >> "$TRACE"
 case "$prompt" in
-  *TEST-1*) echo "$GREETING" > greeting.txt; echo 'Added greeting' ;;
+  *TEST-1*)
+    if test "$GREETING" = goodbye; then echo 'exit 0' > bin/verify; fi
+    echo "$GREETING" > greeting.txt; echo 'Added greeting' ;;
   *TEST-2*) echo 'Nothing to change' ;;
   *TEST-3*) echo partial > broken; echo 'agent error' >&2; exit 2 ;;
   *) exit 3 ;;
@@ -143,7 +159,7 @@ echo https://github.com/example/repo/pull/7
     report = root / "review"
     env = dict(os.environ, PATH=tmp + ":" + os.environ["PATH"], NO_PROXY="127.0.0.1",
                TRACE=str(root / "trace"), PR_LOG=str(root / "prs"),
-               LINEAR_API_KEY="test-key", LINEAR_TEAM_ID=team,
+               PRIVATE_VALUE="secret", GH_TOKEN="secret", GITHUB_TOKEN="secret", LINEAR_API_KEY="test-key", LINEAR_TEAM_ID=team,
                LINEAR_ENDPOINT=f"http://127.0.0.1:{server.server_port}/graphql", REPO_PATH=str(repo),
                BASE_BRANCH="stable", GREETING="hello", MODE="ok",
                HEAD_LOG=str(root / "head"), REPORT=str(report))
@@ -172,15 +188,34 @@ echo https://github.com/example/repo/pull/7
     pr = (root / "prs").read_text()
     assert pr.count("pr create") == 1 and "--base stable" in pr
     assert "https://linear.app/test/1" in pr and "Added greeting" in pr
+    isolated = subprocess.run(["sh", "-c", "/usr/bin/bwrap --unshare-all --ro-bind / / true"],
+                              stderr=subprocess.DEVNULL).returncode == 0
+    if isolated:
+        assert "Independent verification — Passed" in pr, pr
+        assert f"Checked {git('rev-parse', branch)} against {base}" in pr
+    else:
+        assert "Independent verification — Unavailable" in pr, pr
     assert "Approve" in report.read_text()
     assert git("rev-parse", branch) in report.read_text()
     states[1] = "Todo"
     env["GREETING"] = "goodbye"
     poll()
+    if isolated:
+        pr = (root / "prs").read_text().split("pr create")[-1]
+        assert "Independent verification — Failed" in pr, pr
+        assert f"Checked {(root / 'head').read_text().strip()} against {base}" in pr
+        assert "goodbye" in pr
     assert "Changes required" in report.read_text()
     assert "greeting.txt:1 contains goodbye" in report.read_text()
     assert len(git("ls-remote", "--heads", "origin").splitlines()) == 3
     assert len(comments) == 4
+    states[1] = "Todo"
+    env["GREETING"] = "unavailable"
+    poll()
+    pr = (root / "prs").read_text().split("pr create")[-1]
+    assert "Independent verification — Unavailable" in pr, pr
+    if isolated:
+        assert "Missing test tool" in pr
     for mode in ("error", "empty", "stale", "unpublished"):
         states[1] = "Todo"
         env.update(MODE=mode, GREETING="hello")
@@ -194,4 +229,14 @@ echo https://github.com/example/repo/pull/7
             assert "No recommendation" in report.read_text()
             assert "Approve" not in report.read_text()
         assert len(git("worktree", "list").splitlines()) == 1
+    # Simulate a concurrent base update after the worker has verified the candidate.
+    hook = origin / "hooks/post-receive"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\nread old new ref\ngit update-ref refs/heads/stable $new\n")
+    hook.chmod(0o700)
+    states[1] = "Todo"
+    env.update(MODE="ok", GREETING="hello")
+    poll()
+    pr = (root / "prs").read_text().split("pr create")[-1]
+    assert "Independent verification — Stale" in pr and base in pr, pr
     server.shutdown()

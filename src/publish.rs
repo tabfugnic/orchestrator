@@ -1,4 +1,4 @@
-use crate::{runner::Changes, Issue};
+use crate::{runner::Changes, verify, Issue};
 use anyhow::{ensure, Context, Result};
 use std::path::Path;
 use std::process::Command;
@@ -40,18 +40,46 @@ pub fn publish(
     base: &str,
     issue: &Issue,
     changes: &Changes,
-) -> Result<Option<String>> {
+) -> Result<Option<(String, &'static str)>> {
     if !changes.changed {
         return Ok(None);
     }
 
-    // The checkout may be on an unrelated branch. Push only the completed run.
+    let mut evidence = verify::run(repo, changes);
     let head = format!("refs/heads/{}", changes.branch);
-    execute(repo, "git", &["push", "origin", &format!("{head}:{head}")])?;
+    execute(
+        repo,
+        "git",
+        &["push", "origin", &format!("{}:{head}", changes.head)],
+    )?;
+    let target = format!("refs/heads/{base}");
+    let remote = execute(repo, "git", &["ls-remote", "origin", &head, &target])?;
+    let matches =
+        |oid: &str, name: &str| remote.lines().any(|line| line == format!("{oid}\t{name}"));
+    ensure!(
+        matches(&changes.head, &head),
+        "The pushed branch changed before PR creation"
+    );
+    if !matches(&changes.base, &target) {
+        evidence.output = format!(
+            "The base branch moved or disappeared. Previous result: {}\n{}",
+            evidence.status, evidence.output
+        );
+        evidence.status = "Stale";
+    }
 
     let title = format!("{}: {}", issue.identifier, issue.title);
+    let log = evidence
+        .output
+        .replace('\0', "�")
+        .replace('\r', "\n")
+        .replace('`', "′");
     let body = format!(
-        "Linear issue: [{}]({})\n\n## Summary\n\n{}",
+        "## Independent verification — {}\n\nBase `{}` · Candidate `{}`\n\n\
+         The required check is `bin/verify` from the base commit. Compare both IDs with the current PR. \
+         If either ID differs, rerun verification before merging.\n\n```text\n{}\n```\n\n\
+         Linear issue: [{}]({})\n\n## Summary\n\n{}",
+        evidence.status, changes.base, changes.head, log,
         issue.identifier, issue.url, changes.summary
     );
     let output = execute(
@@ -70,7 +98,7 @@ pub fn publish(
             &body,
         ],
     )?;
-    Ok(Some(pr_url(&output)?))
+    Ok(Some((pr_url(&output)?, evidence.status)))
 }
 
 #[cfg(test)]
