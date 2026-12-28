@@ -45,7 +45,7 @@ pub fn publish(
         return Ok(None);
     }
 
-    let mut evidence = verify::run(repo, changes);
+    let mut evidence = verify::run(repo, &changes.base, &changes.head);
     let head = format!("refs/heads/{}", changes.branch);
     execute(
         repo,

@@ -194,6 +194,38 @@ fn worker_flow() {
         .status()
         .is_ok_and(|s| s.success());
     let head = git(&["rev-parse", branch]);
+    let verify = |candidate: &str, code: i32, status: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_orchestrator"))
+            .env_clear()
+            .env("REPO_PATH", &repo)
+            .env("PRIVATE_VALUE", "secret")
+            .env("POLL_SECONDS", "invalid")
+            .args(["verify", &base, candidate])
+            .output()
+            .unwrap();
+        let report = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            report.contains(&format!("Base {base}\nHead {candidate}")),
+            "{report}"
+        );
+        let (code, status) = if isolated {
+            (code, status)
+        } else {
+            (2, "Unavailable")
+        };
+        assert_eq!(output.status.code(), Some(code), "{report}");
+        assert!(
+            report.ends_with(&format!("Independent verification — {status}\n")),
+            "{report}"
+        );
+        if isolated {
+            assert!(
+                report.contains(&format!("Checked {candidate} against {base}")),
+                "{report}"
+            );
+        }
+    };
+    verify(&head, 0, "Passed");
     if isolated {
         assert!(pr.contains("Independent verification — Passed"), "{pr}");
         assert!(pr.contains(&format!("Checked {head} against {base}")));
@@ -210,6 +242,7 @@ fn worker_flow() {
     linear.states[0] = "Todo";
     worker.env("GREETING", "goodbye");
     poll(&mut worker, &mut linear, 0);
+    verify(read("head").trim(), 1, "Failed");
     if isolated {
         let pr = latest_pr();
         assert!(pr.contains("Independent verification — Failed"), "{pr}");
@@ -224,6 +257,7 @@ fn worker_flow() {
     linear.states[0] = "Todo";
     worker.env("GREETING", "unavailable");
     poll(&mut worker, &mut linear, 0);
+    verify(read("head").trim(), 2, "Unavailable");
     let pr = latest_pr();
     assert!(
         pr.contains("Independent verification — Unavailable"),

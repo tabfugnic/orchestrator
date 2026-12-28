@@ -137,6 +137,33 @@ to find unfinished work.
 
 ## Required verification
 
+### Verify committed changes independently
+
+The standard build and [installation](#linux-user-service) include verification.
+You need the [verification sandbox](#prepare-the-verification-sandbox) and
+the tools your repository's checks use. The command needs no Linear or
+GitHub credentials, separate verifier installation or Python runtime.
+
+1. Use a trusted orchestrator binary. Go to the repository root or set
+   `REPO_PATH` to that directory. The environment variable takes precedence.
+2. Fetch the approved base and candidate commits yourself. The command uses
+   local Git references and excludes all uncommitted changes.
+3. Run `orchestrator verify` to check `HEAD` against `origin/main`.
+   Set `BASE_BRANCH` to change the default branch. To choose commits directly,
+   use `orchestrator verify [base [head]]`. For example, to check a PR
+   against an independently approved base, run
+   `orchestrator verify "${BASE:?set BASE to the approved commit}" HEAD`.
+4. Compare the printed IDs with the intended commits. The command runs the
+   base's `bin/verify` in the same isolated checkout as the worker, passes
+   the base ID as its argument and prints the last 12,000 bytes of output.
+   It does not publish results or start a poll.
+
+Exit code 0 means the checks passed. For 1, inspect the failing check.
+For 2, check the arguments, local commits, base script and sandbox setup,
+then retry. An unavailable result gives no evidence that the checks passed.
+
+### Check local edits in this repository
+
 From the repository root, run `./bin/verify` with rustfmt and Clippy installed
 (`rustup component add rustfmt clippy`). The worker integration test also needs
 Git and loopback networking. It uses real Git and `lineark-sdk`
