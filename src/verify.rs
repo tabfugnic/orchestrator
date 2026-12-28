@@ -1,10 +1,9 @@
-use crate::runner::Changes;
 use anyhow::{ensure, Context, Result};
 use std::{
     fs,
     io::Read,
     path::Path,
-    process::{Command, Stdio},
+    process::{Command, ExitCode, Stdio},
 };
 
 pub struct Evidence {
@@ -12,33 +11,90 @@ pub struct Evidence {
     pub output: String,
 }
 
-pub fn run(repo: &Path, changes: &Changes) -> Evidence {
-    attempt(repo, changes).unwrap_or_else(|error| Evidence {
+pub fn run(repo: &Path, base: &str, head: &str) -> Evidence {
+    attempt(repo, base, head).unwrap_or_else(|error| Evidence {
         status: "Unavailable",
         output: format!("{error}. Check the worker setup and rerun verification."),
     })
 }
 
-fn attempt(repo: &Path, changes: &Changes) -> Result<Evidence> {
+pub fn cli(args: &[String]) -> ExitCode {
+    const USAGE: &str = "usage: orchestrator verify [base [head]]";
+    if args == ["--help"] {
+        println!("{USAGE}\nRun the base commit's bin/verify against a committed snapshot. Defaults are origin/$BASE_BRANCH (origin/main) and HEAD. Uncommitted edits are excluded.");
+        return ExitCode::SUCCESS;
+    }
+    if args.len() > 2 || args.iter().any(|arg| arg.starts_with('-')) {
+        eprintln!("{USAGE}");
+        return ExitCode::from(2);
+    }
+    match manual(args) {
+        Ok(code) => code,
+        Err(error) => {
+            eprintln!("Verification unavailable. {error:#}");
+            ExitCode::from(2)
+        }
+    }
+}
+
+fn manual(args: &[String]) -> Result<ExitCode> {
+    let repo = match std::env::var_os("REPO_PATH") {
+        Some(path) => Path::new(&path).canonicalize().context("Check REPO_PATH")?,
+        None => std::env::current_dir()?,
+    };
+    let resolve = |revision: &str| -> Result<String> {
+        let id = git(
+            &repo,
+            &[
+                "rev-parse",
+                "--verify",
+                "--end-of-options",
+                &format!("{revision}^{{commit}}"),
+            ],
+        )
+        .with_context(|| format!("Check that {revision} exists in {}", repo.display()))?;
+        Ok(String::from_utf8(id)?.trim().to_owned())
+    };
+    let default_base = format!(
+        "refs/remotes/origin/{}",
+        std::env::var("BASE_BRANCH").unwrap_or_else(|_| "main".into())
+    );
+    let base = resolve(args.first().unwrap_or(&default_base))?;
+    let head = resolve(args.get(1).map_or("HEAD", String::as_str))?;
+    println!("Base {base}\nHead {head} (committed files only)");
+    let evidence = run(&repo, &base, &head);
+    println!(
+        "{}\nIndependent verification — {}",
+        evidence.output, evidence.status
+    );
+    Ok(match evidence.status {
+        "Passed" => ExitCode::SUCCESS,
+        "Failed" => ExitCode::FAILURE,
+        _ => ExitCode::from(2),
+    })
+}
+
+fn git(dir: &Path, args: &[&str]) -> Result<Vec<u8>> {
+    let result = Command::new("git")
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .current_dir(dir)
+        .args(args)
+        .stdin(Stdio::null())
+        .output()?;
+    ensure!(
+        result.status.success(),
+        "git {} failed while preparing verification",
+        args[0]
+    );
+    Ok(result.stdout)
+}
+
+fn attempt(repo: &Path, base: &str, head: &str) -> Result<Evidence> {
     let temp = tempfile::tempdir()?;
     let checkout = temp.path().join("checkout");
     // Copy only the two snapshots. Never mount the worker's Git directory.
-    let git = |dir: &Path, args: &[&str]| -> Result<Vec<u8>> {
-        let result = Command::new("git")
-            .env_clear()
-            .env("PATH", "/usr/bin:/bin")
-            .env("GIT_CONFIG_NOSYSTEM", "1")
-            .current_dir(dir)
-            .args(args)
-            .stdin(Stdio::null())
-            .output()?;
-        ensure!(
-            result.status.success(),
-            "git {} failed while preparing verification",
-            args[0]
-        );
-        Ok(result.stdout)
-    };
     git(temp.path(), &["init", "--template=", "checkout"])?;
     git(
         &checkout,
@@ -47,13 +103,13 @@ fn attempt(repo: &Path, changes: &Changes) -> Result<Evidence> {
             "--depth=1",
             "--no-tags",
             repo.to_str().context("Invalid repository path")?,
-            &changes.base,
-            &changes.head,
+            base,
+            head,
         ],
     )?;
     let script = git(
         &checkout,
-        &["cat-file", "blob", &format!("{}:bin/verify", changes.base)],
+        &["cat-file", "blob", &format!("{base}:bin/verify")],
     )
     .context("Cannot read bin/verify from the trusted base")?;
     ensure!(
@@ -134,8 +190,8 @@ fn attempt(repo: &Path, changes: &Changes) -> Result<Evidence> {
             exec /bin/sh /verify "$2"
         "#,
             "verify",
-            &changes.head,
-            &changes.base,
+            head,
+            base,
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
