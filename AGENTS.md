@@ -68,3 +68,11 @@ in Linear and look for an existing PR before moving the issue back to Todo.”
 Mix the sample into logs for several issues. Ask the operator to locate
 PLAID-42, explain how far the worker got and show what they would check
 before retrying. If they miss the PR check, revise the message and try again.
+
+## Keep the orchestrator in Rust
+
+Write orchestrator code, tests and supporting tools in Rust. Prefer the
+standard library and existing dependencies. Get human approval before
+adding a dependency or introducing another language. Managed repositories
+may run their own checks in any language. Keep shell fixtures limited to
+testing how the worker runs a managed repository's verification script.
