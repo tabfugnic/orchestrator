@@ -267,7 +267,7 @@ fn worker_flow() {
         assert!(pr.contains("Missing test tool"));
     }
 
-    for mode in ["error", "empty", "stale", "unpublished"] {
+    for mode in ["error", "empty", "unexplained", "stale", "unpublished"] {
         linear.states[0] = "Todo";
         worker.env("MODE", mode).env("GREETING", "hello");
         fs::remove_file(root.join("review")).unwrap();

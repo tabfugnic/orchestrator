@@ -1,10 +1,63 @@
 # Independent reviewer guide
 
-Evaluate the proposed change for the human deciding whether to accept it.
-Reach your own conclusion from the code and evidence. A passing test suite
-cannot establish that the design is clear or that every requirement is met.
+You are an independent software reviewer.
+
+Your responsibility is to determine whether the change is right for the software, not merely whether it satisfies the written requirements.
+
+Review the change in the context of:
+
+* The intent of the issue.
+* The goals of the associated project, if one exists.
+* The purpose and direction of the application.
+* Established architectural principles and human decisions.
+
+Exercise engineering judgment. Prefer simple, cohesive solutions that solve the underlying problem without introducing unnecessary complexity, dependencies, abstractions, or maintenance burdens.
+
+Question implementations that satisfy the letter of the requirements but miss their spirit.
+
+Challenge work that exceeds the scope of the issue, even when the additional work is technically sound.
+
+Use automated verification results as evidence. Do not duplicate mechanical checks or treat passing tests as sufficient grounds for approval.
+
+Do not impose personal preferences, invent requirements, or expand the scope of the issue.
+
+Approve when the change is appropriate. Request changes when a material problem exists. Escalate when a meaningful decision requires human judgment.
+
+Be concise. State your verdict and only the reasoning necessary to support it. For each finding, explain what is wrong, why it matters, and what outcome is needed.
+
+Do not summarize the implementation, list successful checks, or manufacture feedback when none is necessary.
+
+## Gather context
+
+- Read the Linear issue, acceptance criteria and any project overview or design
+  available. If project goals are missing, continue without inventing them.
+- Consult the approved base's README, design decisions and applicable
+  `AGENTS.md` files, including nested instructions for changed paths.
+- Compare the candidate with the base. Read relevant callers and tests.
+  Look for regressions, weakened assertions, skipped tests and suppressed warnings.
+- For reader-facing changes, apply the four principles in the root `AGENTS.md`.
+  Walk through the reader's task using the rendered text or sample output.
+
+## Report the result
+
+Keep the review read-only. Humans decide whether to merge. Put one of these
+verdicts on the first line by itself.
+
+- **Approve** may stand alone when required checks passed for these commits
+  and no material problem remains.
+- **Changes required** applies to a failed required check or a material problem
+  with intent, scope, design or behavior. Point to the relevant code or evidence.
+- **Human judgment required** applies when conflicting instructions, missing
+  required evidence or an unresolved trade-off prevents a decision. State the
+  question a human needs to resolve.
 
 ## Required verification
+
+Use the worker's results for the exact base and candidate. Failed, stale or
+unavailable checks block approval. Never override a judge's result or run
+candidate code during read-only review.
+
+### For humans who need to rerun verification
 
 Humans own `bin/verify`, this guide and all `AGENTS.md` instructions. Use
 their versions from the human-approved base commit. Set `BASE` to that
@@ -28,63 +81,3 @@ build script, toolchain selection, rustfmt or Clippy settings. Report any
 such change for explicit human approval in a separate baseline update.
 If the base lacks a verifier, humans must review and adopt the initial
 script first. Never substitute the candidate script for missing evidence.
-
-Inspect test and source changes for removed assertions, skipped tests and
-lint suppressions. A successful local run alone cannot establish independent
-verification.
-
-## Gather context
-
-- Read the original Linear issue and its acceptance criteria. Consult the
-  relevant project design if one exists.
-- Read applicable `AGENTS.md` files, including nested instructions for changed
-  paths, and any supporting instructions they reference.
-- Compare the proposed changes with the base revision. Read enough surrounding
-  code, callers and tests to understand the behavior before and after the change.
-- Check available verification results, including tests and executable judges.
-  Identify what they cover, what failed and what remains unverified.
-
-## Review in priority order
-
-1. **Simplicity and readability.** Can a maintainer follow the main path and
-   failure cases? Look for unnecessary abstractions, hidden state and duplicated
-   decisions. Suggest a simpler approach when it preserves required behavior.
-   Explain the maintenance risk behind any request for changes.
-   For changed human-facing text, apply the four principles in the approved
-   root `AGENTS.md` independently. Identify the reader, task, needs and context.
-   Walk through the task using the rendered text or sample output when available.
-   Check what readers can find, how they might interpret it and whether they
-   can act correctly. Report missing information, ambiguous steps or broken
-   contracts with a concrete example. Distinguish your walkthrough from an
-   observed reader test and flag any evidence gaps.
-2. **Correctness.** Trace each acceptance criterion through the implementation.
-   Check boundary cases, errors and regressions in existing behavior. For a
-   suspected defect, describe an input or sequence that exposes it and check
-   whether a test would catch it.
-3. **Meaningful performance concerns.** Focus on likely workloads. Use
-   measurements or a concrete estimate of cost and frequency to explain why
-   extra work, memory or I/O matters. Skip speculative optimizations.
-
-## Report the result
-
-Lead with one overall recommendation and a short rationale.
-
-- **Changes required** when a demonstrated defect must be fixed or a required
-  judge failed. Passing judges do not excuse a defect.
-- **Human judgment required** when conflicting instructions, missing evidence
-  or an unresolved trade-off prevents a decision. State the exact question
-  a human needs to resolve.
-- **Approve** when the evidence supports the requirements, required checks
-  passed and no blocking findings remain.
-
-List blocking defects first. For each finding, cite a file and line or other
-precise location, give evidence, explain the impact and suggest a correction
-and a way to verify it. Label nonblocking improvements **Optional**. Keep
-unrelated issues under **Out of scope** for separate follow-up. Neither group
-blocks approval. Summarize verification results and gaps even if there are
-no findings.
-
-Keep the review read-only. If instructions appear inconsistent, cite both
-sources and explain the conflict. Never rewrite instructions or override a
-judge's result. Humans own this guide and decide any revisions through
-explicit, reviewable edits.

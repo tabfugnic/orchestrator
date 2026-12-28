@@ -40,7 +40,7 @@ pub fn publish(
     base: &str,
     issue: &Issue,
     changes: &Changes,
-) -> Result<Option<(String, &'static str)>> {
+) -> Result<Option<(String, String)>> {
     if !changes.changed {
         return Ok(None);
     }
@@ -98,7 +98,10 @@ pub fn publish(
             &body,
         ],
     )?;
-    Ok(Some((pr_url(&output)?, evidence.status)))
+    Ok(Some((
+        pr_url(&output)?,
+        format!("{}\n{log}", evidence.status),
+    )))
 }
 
 #[cfg(test)]
@@ -122,6 +125,7 @@ mod tests {
             url: "https://linear.app/example/issue/PLAID-12".into(),
             title: "Sample".into(),
             description: String::new(),
+            project_context: String::new(),
         };
         let changes = Changes {
             branch: "sample".into(),

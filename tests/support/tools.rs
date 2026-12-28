@@ -37,6 +37,12 @@ fn codex(args: &[String]) {
     if args[2] == "read-only" {
         assert_eq!(args[3], "--ephemeral");
         assert!(prompt.contains("Check the exact greeting"));
+        if prompt.contains("Worker verification for these commits: Stale") {
+            assert!(prompt.contains("The base branch moved or disappeared"));
+        }
+        if prompt.contains("TEST-1") {
+            assert!(prompt.contains("alpha\nWelcome users\nKeep greetings short"));
+        }
         if prompt.contains("Added greeting") {
             exit(9);
         }
@@ -49,11 +55,15 @@ fn codex(args: &[String]) {
                 exit(1);
             }
             "empty" => return,
+            "unexplained" => {
+                println!("Changes required");
+                return;
+            }
             "stale" => fs::write(var("HEAD_LOG"), "changed\n").unwrap(),
             _ => {}
         }
         if git(&["show", &format!("{}:greeting.txt", head.trim())]) == "hello" {
-            println!("Approve\nVerified the exact greeting with git show.");
+            println!("Approve");
         } else {
             println!("Changes required\ngreeting.txt:1 contains goodbye. Replace with hello to meet the request and check the first line.");
         }
