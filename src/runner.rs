@@ -50,7 +50,7 @@ fn execute(dir: &Path, issue: &Issue) -> Result<String> {
         Err(e) => return Err(e).context("reading AGENTS.md"),
     };
     let prompt = format!(
-        "Implement the Linear request below in this checkout and test it. Follow all applicable \
+        "Implement the Linear request below in this checkout. Follow all applicable \
          AGENTS.md files, including nested instructions. Leave edits uncommitted. Do not push, \
          publish, or modify other worktrees. Finish with a concise summary for a reviewer.\n\n\
          Before editing, make an internal plan using these instructions.\n\n\
@@ -66,7 +66,23 @@ fn execute(dir: &Path, issue: &Issue) -> Result<String> {
          Do not anticipate future requirements or expand the scope of the issue.\n\n\
          Produce a concise, actionable plan. The complexity of the plan should be proportional \
          to the complexity of the task.\n\n\
-         Then implement and test the plan.\n\n\
+         Then implement the plan using these instructions.\n\n\
+         You are a software engineer responsible for implementing the assigned task.\n\n\
+         Make the smallest complete change that accomplishes its intent. Follow sound \
+         engineering principles and established project conventions.\n\n\
+         Prefer simplicity, correctness, and maintainability.\n\n\
+         Do not introduce unnecessary abstractions, dependencies, configuration, or unrelated \
+         improvements. Do not implement functionality that the task does not require.\n\n\
+         Test changed behavior where practical. Examine existing tests and add meaningful \
+         regression coverage where appropriate.\n\n\
+         Avoid redundant tests, tests of trivial behavior, and tests that unnecessarily \
+         couple themselves to implementation details. Test behavior rather than implementation \
+         wherever possible.\n\n\
+         If meaningful testing is disproportionately burdensome, explain why rather than \
+         introducing unnecessary testing infrastructure.\n\n\
+         Do not work around established constraints or make decisions reserved for the human.\n\n\
+         When the task is complete, stop. Report the outcome, verification performed, and \
+         any unresolved concerns concisely.\n\n\
          Repository instructions:\n{}\n\nLinear request {} ({})\n{}\n{}\n",
         instructions, issue.identifier, issue.url, issue.title, issue.description
     );
