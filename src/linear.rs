@@ -27,9 +27,19 @@ struct Candidate {
     url: String,
     description: Option<String>,
     #[graphql(nested)]
+    project: Option<Project>,
+    #[graphql(nested)]
     state: State,
     #[graphql(nested)]
     team: Team,
+}
+
+#[derive(Deserialize, GraphQLFields)]
+#[graphql(full_type = types::Project)]
+struct Project {
+    name: Option<String>,
+    description: Option<String>,
+    content: Option<String>,
 }
 
 #[derive(Deserialize, GraphQLFields)]
@@ -80,6 +90,16 @@ impl Candidate {
                 title: self.title,
                 url: self.url,
                 description: self.description.unwrap_or_default(),
+                project_context: self
+                    .project
+                    .map(|project| {
+                        [project.name, project.description, project.content]
+                            .into_iter()
+                            .flatten()
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    })
+                    .unwrap_or_default(),
             },
             target.id,
         )))
@@ -172,6 +192,7 @@ mod tests {
             title: "task".into(),
             url: "link".into(),
             description: Some("details".into()),
+            project: None,
             state: State {
                 id: "todo".into(),
                 name: "Todo".into(),

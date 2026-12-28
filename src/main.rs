@@ -15,6 +15,7 @@ struct Issue {
     url: String,
     title: String,
     description: String,
+    project_context: String,
 }
 
 async fn tick(linear: &LinearClient, repo: &std::path::Path, base: &str) -> Result<()> {
@@ -30,7 +31,7 @@ async fn tick(linear: &LinearClient, repo: &std::path::Path, base: &str) -> Resu
             else {
                 return Ok(None);
             };
-            let feedback = review::post(&checkout, &url, &request, &changes, verification);
+            let feedback = review::post(&checkout, &url, &request, &changes, &verification);
             Ok::<_, anyhow::Error>(Some((url, feedback)))
         })
         .await?;

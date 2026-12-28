@@ -116,7 +116,9 @@ issue requiring a file change in **Todo**. Run the worker twice with
 
    A fresh, read-only Codex session uses the fetched base's `REVIEW.md`
    and the original issue to inspect the proposed commit through Git from
-   a detached base worktree. It receives the verification status only.
+   a detached base worktree. It receives the verification status, the same
+   log excerpt as the PR and any available Linear project name, summary
+   and overview.
    Check [verification evidence](REVIEW.md#required-verification) separately.
 3. The worker checks the PR head before and after review. It posts an
    advisory PR comment with both commit IDs or a warning if review failed

@@ -113,6 +113,9 @@ impl Linear {
             issue["project"] = JSON::Null;
             if let Some(project) = project {
                 issue["project"]["id"] = project.into();
+                issue["project"]["name"] = project.into();
+                issue["project"]["description"] = "Welcome users".into();
+                issue["project"]["content"] = "Keep greetings short".into();
             }
             issue["state"]["id"] = "todo".into();
             issue["state"]["name"] = "Todo".into();
