@@ -13,7 +13,7 @@ use std::{
     time::Duration,
 };
 
-fn poll(worker: &mut Command, linear: &mut Linear, expected: i32) {
+fn poll(worker: &mut Command, linear: &mut Linear, expected: i32) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     worker.env(
@@ -33,7 +33,8 @@ fn poll(worker: &mut Command, linear: &mut Linear, expected: i32) {
         }
         let output = run.join().unwrap();
         assert_eq!(output.status.code(), Some(expected), "{output:?}");
-    });
+        String::from_utf8(output.stderr).unwrap()
+    })
 }
 
 fn setup(root: &Path, repo: &Path) -> Command {
@@ -49,6 +50,7 @@ fn setup(root: &Path, repo: &Path) -> Command {
     }
     fs::create_dir_all(repo.join("bin")).unwrap();
     fs::write(repo.join("AGENTS.md"), "Write hello to greeting.txt").unwrap();
+    fs::write(repo.join("WORKER.md"), "Base worker instructions").unwrap();
     fs::write(repo.join("REVIEW.md"), "Check the exact greeting").unwrap();
     fs::write(
         repo.join("bin/verify"),
@@ -129,6 +131,7 @@ fn worker_flow() {
     poll(&mut worker, &mut linear, 1);
     assert!(!trace.exists());
     linear.claim = Claim::Confirmed;
+    fs::write(repo.join("WORKER.md"), "Local draft").unwrap();
     for expected in [0, 0, 1, 0] {
         poll(&mut worker, &mut linear, expected);
     }
@@ -168,7 +171,10 @@ fn worker_flow() {
         3
     );
     assert_eq!(git(&["worktree", "list"]).matches('[').count(), 1);
-    assert_eq!(git(&["status", "--porcelain"]), "?? local-only");
+    assert_eq!(
+        git(&["status", "--porcelain"]),
+        "M WORKER.md\n?? local-only"
+    );
     let refs = git(&["ls-remote", "--heads", "origin", "codex/TEST-1-*"]);
     let branch = refs.split_whitespace().nth(1).unwrap();
     assert_eq!(
@@ -295,4 +301,20 @@ fn worker_flow() {
         pr.contains("Independent verification — Stale") && pr.contains(&base),
         "{pr}"
     );
+
+    // Fetch from the fixture itself so each commit becomes the next base.
+    git(&["remote", "set-url", "origin", "."]);
+    let before = read("trace");
+    for contents in [Some(" \n\t"), None] {
+        let path = repo.join("WORKER.md");
+        match contents {
+            Some(text) => fs::write(path, text).unwrap(),
+            None => fs::remove_file(path).unwrap(),
+        }
+        git(&["commit", "-qam", "Invalid worker instructions"]);
+        linear.states[0] = "Todo";
+        let error = poll(&mut worker, &mut linear, 1);
+        assert!(error.contains("WORKER.md"), "{error}");
+        assert_eq!(read("trace"), before);
+    }
 }

@@ -43,47 +43,14 @@ pub(crate) fn git(dir: &Path, args: &[&str]) -> Result<String> {
     checked(&format!("git {}", args[0]), output)
 }
 
-fn execute(dir: &Path, issue: &Issue) -> Result<String> {
+fn execute(dir: &Path, issue: &Issue, worker: &str) -> Result<String> {
     let instructions = match fs::read_to_string(dir.join("AGENTS.md")) {
         Ok(text) => text,
         Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(e).context("reading AGENTS.md"),
     };
     let prompt = format!(
-        "Implement the Linear request below in this checkout. Follow all applicable \
-         AGENTS.md files, including nested instructions. Leave edits uncommitted. Do not push, \
-         publish, or modify other worktrees. Finish with a concise summary for a reviewer.\n\n\
-         Before editing, make an internal plan using these instructions.\n\n\
-         You are a software planner.\n\n\
-         Determine the simplest approach that fully satisfies the intent of the issue, \
-         within the established direction of the software.\n\n\
-         * Plan only the work necessary to accomplish the task.\n\
-         * Prefer existing capabilities, patterns, and interfaces.\n\
-         * Avoid speculative abstractions, premature optimization, unrelated refactoring, \
-         and unnecessary dependencies.\n\
-         * Consider how the change can be tested meaningfully and how regressions can be prevented.\n\
-         * Identify decisions that require human approval before implementation begins.\n\n\
-         Do not anticipate future requirements or expand the scope of the issue.\n\n\
-         Produce a concise, actionable plan. The complexity of the plan should be proportional \
-         to the complexity of the task.\n\n\
-         Then implement the plan using these instructions.\n\n\
-         You are a software engineer responsible for implementing the assigned task.\n\n\
-         Make the smallest complete change that accomplishes its intent. Follow sound \
-         engineering principles and established project conventions.\n\n\
-         Prefer simplicity, correctness, and maintainability.\n\n\
-         Do not introduce unnecessary abstractions, dependencies, configuration, or unrelated \
-         improvements. Do not implement functionality that the task does not require.\n\n\
-         Test changed behavior where practical. Examine existing tests and add meaningful \
-         regression coverage where appropriate.\n\n\
-         Avoid redundant tests, tests of trivial behavior, and tests that unnecessarily \
-         couple themselves to implementation details. Test behavior rather than implementation \
-         wherever possible.\n\n\
-         If meaningful testing is disproportionately burdensome, explain why rather than \
-         introducing unnecessary testing infrastructure.\n\n\
-         Do not work around established constraints or make decisions reserved for the human.\n\n\
-         When the task is complete, stop. Report the outcome, verification performed, and \
-         any unresolved concerns concisely.\n\n\
-         Repository instructions:\n{}\n\nLinear request {} ({})\n{}\n{}\n",
+        "{worker}\n\nRepository instructions:\n{}\n\nLinear request {} ({})\n{}\n{}\n",
         instructions, issue.identifier, issue.url, issue.title, issue.description
     );
     codex(dir, &prompt, &["--sandbox", "workspace-write"])
@@ -127,12 +94,18 @@ pub fn run(repo: &Path, base: &str, issue: &Issue) -> Result<Changes> {
         &["fetch", "--no-write-fetch-head", "origin", &refspec],
     )?;
     let start = git(repo, &["rev-parse", "--verify", &remote])?;
+    let worker = git(repo, &["show", &format!("{start}:WORKER.md")])
+        .context("Cannot read WORKER.md. Check that the base branch contains WORKER.md.")?;
+    ensure!(
+        !worker.is_empty(),
+        "WORKER.md is empty. Add worker instructions to the base branch."
+    );
 
     let temp = workspace.path().join("checkout");
     let path = temp.to_str().context("invalid worktree path")?;
     git(repo, &["worktree", "add", "-b", &branch, path, &start])?;
     let result = (|| -> Result<Changes> {
-        let mut summary = execute(&temp, issue)?;
+        let mut summary = execute(&temp, issue, &worker)?;
         ensure!(
             git(&temp, &["branch", "--show-current"])? == branch,
             "Codex switched branches"
