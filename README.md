@@ -121,6 +121,7 @@ issue requiring a file change in **Todo**. Run the worker twice with
    log excerpt as the PR and any available Linear project name, summary
    and overview.
    Check [verification evidence](REVIEW.md#required-verification) separately.
+   To [rerun verification](#rerun-verification-from-the-approved-base), use the approved base.
 3. The worker checks the PR head before and after review. It posts an
    advisory PR comment with both commit IDs or a warning if review failed
    or became stale. Compare both IDs with the current revisions. Later
@@ -177,7 +178,30 @@ builds the orchestrator, runs Clippy on all targets with warnings treated as
 errors, and runs unit and integration tests. Cargo uses the committed lockfile
 for the build, lint and test steps. Any failed step stops verification.
 
-For independent review, use the [trusted base procedure](REVIEW.md#required-verification).
+### Rerun verification from the approved base
+
+Humans own `bin/verify`, `WORKER.md`, `REVIEW.md` and all `AGENTS.md` files. Use
+their versions from the human-approved base commit. Set `BASE` to that
+commit's full Git ID independently of the builder. From the root of a clean
+candidate checkout in a trusted build environment, run the base script
+against the candidate files.
+
+```sh
+(
+    set -eu
+    verifier=$(mktemp)
+    trap 'rm -f "$verifier"' EXIT
+    git show "${BASE:?set BASE to the approved commit}:bin/verify" > "$verifier"
+    sh "$verifier" "$BASE"
+)
+```
+
+The base script stops before Cargo if the candidate changes protected
+instructions, the verifier, Cargo manifest, lockfile, Cargo configuration,
+build script, toolchain selection, rustfmt or Clippy settings. Report any
+such change for explicit human approval in a separate baseline update.
+If the base lacks a verifier, humans must review and adopt the initial
+script first. Never substitute the candidate script for missing evidence.
 
 ## Linux user service
 

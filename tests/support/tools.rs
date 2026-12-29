@@ -36,7 +36,8 @@ fn codex(args: &[String]) {
     assert!(prompt.contains("Follow the instructions"));
     if args[2] == "read-only" {
         assert_eq!(args[3], "--ephemeral");
-        assert!(prompt.contains("Check the exact greeting"));
+        assert!(prompt.starts_with("Check the exact greeting\n"));
+        assert!(!prompt.contains("Candidate review instructions"));
         if prompt.contains("Worker verification for these commits: Stale") {
             assert!(prompt.contains("The base branch moved or disappeared"));
         }
@@ -77,8 +78,9 @@ fn codex(args: &[String]) {
     if prompt.contains("TEST-1") {
         let greeting = var("GREETING");
         if greeting == "goodbye" {
-            // The worker must still run the verifier from the base commit.
+            // The worker must use both files from the base commit.
             fs::write("bin/verify", "exit 0\n").unwrap();
+            fs::write("REVIEW.md", "Candidate review instructions").unwrap();
         }
         fs::write("greeting.txt", format!("{greeting}\n")).unwrap();
         println!("Added greeting");

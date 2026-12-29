@@ -304,17 +304,23 @@ fn worker_flow() {
 
     // Fetch from the fixture itself so each commit becomes the next base.
     git(&["remote", "set-url", "origin", "."]);
-    let before = read("trace");
-    for contents in [Some(" \n\t"), None] {
-        let path = repo.join("WORKER.md");
-        match contents {
-            Some(text) => fs::write(path, text).unwrap(),
-            None => fs::remove_file(path).unwrap(),
+    for file in ["REVIEW.md", "WORKER.md"] {
+        let before = read("trace");
+        for contents in [Some(" \n\t"), None] {
+            let path = repo.join(file);
+            match contents {
+                Some(text) => fs::write(path, text).unwrap(),
+                None => fs::remove_file(path).unwrap(),
+            }
+            git(&["commit", "-qm", "Invalid role instructions", file]);
+            linear.states[0] = "Todo";
+            let error = poll(&mut worker, &mut linear, 1);
+            assert!(error.contains(file), "{error}");
+            if file == "REVIEW.md" {
+                assert!(read("review").contains("No recommendation"));
+            } else {
+                assert_eq!(read("trace"), before);
+            }
         }
-        git(&["commit", "-qam", "Invalid worker instructions"]);
-        linear.states[0] = "Todo";
-        let error = poll(&mut worker, &mut linear, 1);
-        assert!(error.contains("WORKER.md"), "{error}");
-        assert_eq!(read("trace"), before);
     }
 }
