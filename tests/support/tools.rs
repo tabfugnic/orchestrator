@@ -71,6 +71,7 @@ fn codex(args: &[String]) {
     }
 
     assert_eq!(args[2], "workspace-write");
+    assert!(prompt.starts_with("Base worker instructions\n"));
     assert!(prompt.contains("Write hello to greeting.txt"));
     append("TRACE", env::current_dir().unwrap().to_str().unwrap());
     if prompt.contains("TEST-1") {
