@@ -50,6 +50,7 @@ fn setup(root: &Path, repo: &Path) -> Command {
     }
     fs::create_dir_all(repo.join("bin")).unwrap();
     fs::write(repo.join("AGENTS.md"), "Write hello to greeting.txt").unwrap();
+    fs::write(repo.join("PLANNER.md"), "Base planner instructions").unwrap();
     fs::write(repo.join("WORKER.md"), "Base worker instructions").unwrap();
     fs::write(repo.join("REVIEW.md"), "Check the exact greeting").unwrap();
     fs::write(
@@ -131,6 +132,7 @@ fn worker_flow() {
     poll(&mut worker, &mut linear, 1);
     assert!(!trace.exists());
     linear.claim = Claim::Confirmed;
+    fs::write(repo.join("PLANNER.md"), "Local draft").unwrap();
     fs::write(repo.join("WORKER.md"), "Local draft").unwrap();
     for expected in [0, 0, 1, 0] {
         poll(&mut worker, &mut linear, expected);
@@ -173,7 +175,7 @@ fn worker_flow() {
     assert_eq!(git(&["worktree", "list"]).matches('[').count(), 1);
     assert_eq!(
         git(&["status", "--porcelain"]),
-        "M WORKER.md\n?? local-only"
+        "M PLANNER.md\n M WORKER.md\n?? local-only"
     );
     let refs = git(&["ls-remote", "--heads", "origin", "codex/TEST-1-*"]);
     let branch = refs.split_whitespace().nth(1).unwrap();
@@ -305,16 +307,19 @@ fn worker_flow() {
     // Fetch from the fixture itself so each commit becomes the next base.
     git(&["remote", "set-url", "origin", "."]);
     let before = read("trace");
-    for contents in [Some(" \n\t"), None] {
-        let path = repo.join("WORKER.md");
-        match contents {
-            Some(text) => fs::write(path, text).unwrap(),
-            None => fs::remove_file(path).unwrap(),
+    for file in ["WORKER.md", "PLANNER.md"] {
+        for contents in [Some(" \n\t"), None] {
+            let path = repo.join(file);
+            match contents {
+                Some(text) => fs::write(path, text).unwrap(),
+                None => fs::remove_file(path).unwrap(),
+            }
+            git(&["commit", "-qam", "Invalid role instructions"]);
+            linear.states[0] = "Todo";
+            let error = poll(&mut worker, &mut linear, 1);
+            assert!(error.contains(file), "{error}");
+            assert_eq!(read("trace"), before);
         }
-        git(&["commit", "-qam", "Invalid worker instructions"]);
-        linear.states[0] = "Todo";
-        let error = poll(&mut worker, &mut linear, 1);
-        assert!(error.contains("WORKER.md"), "{error}");
-        assert_eq!(read("trace"), before);
+        git(&["checkout", &base, "--", file]);
     }
 }

@@ -35,8 +35,8 @@ command arguments and diagnostic output.
    reviewer needs `--ephemeral`, `--ignore-user-config` and `--no-read-memories`.
 2. In the target clone, configure Git identity and noninteractive fetch and
    push access to `origin`. Check that the base branch contains human-approved,
-   nonempty files for both roles, `WORKER.md` for the worker and `REVIEW.md`
-   for the automated reviewer.
+   nonempty copies of `PLANNER.md`, `WORKER.md` and `REVIEW.md`. The worker plans
+   and implements in one Codex session. The reviewer uses `REVIEW.md` separately.
 3. Run `gh auth login` with access to create, read and comment on PRs.
    In the clone, check that `gh repo view` shows the repository at `origin`.
 4. Run `codex login` as the worker account.

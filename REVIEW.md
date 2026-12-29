@@ -59,8 +59,8 @@ candidate code during read-only review.
 
 ### For humans who need to rerun verification
 
-Humans own `bin/verify`, `WORKER.md`, this guide and all `AGENTS.md` files. Use
-their versions from the human-approved base commit. Set `BASE` to that
+Humans own `bin/verify`, `PLANNER.md`, `WORKER.md`, this guide and all `AGENTS.md`
+files. Use the versions from the human-approved base commit. Set `BASE` to that
 commit's full Git ID independently of the builder. From the root of a clean
 candidate checkout in a trusted build environment, run the base script
 against the candidate files.
