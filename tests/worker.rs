@@ -50,6 +50,7 @@ fn setup(root: &Path, repo: &Path) -> Command {
     fs::create_dir_all(repo.join("bin")).unwrap();
     fs::write(repo.join("AGENTS.md"), "Write hello to greeting.txt").unwrap();
     fs::write(repo.join("REVIEW.md"), "Check the exact greeting").unwrap();
+    fs::write(repo.join("PLANNER.md"), "Untrusted project plan").unwrap();
     fs::write(
         repo.join("bin/verify"),
         r#"set -eu

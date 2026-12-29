@@ -71,6 +71,8 @@ fn codex(args: &[String]) {
     }
 
     assert_eq!(args[2], "workspace-write");
+    assert!(prompt.contains(include_str!("../../PLANNER.md").trim()));
+    assert!(!prompt.contains("Untrusted project plan"));
     assert!(prompt.contains("Write hello to greeting.txt"));
     append("TRACE", env::current_dir().unwrap().to_str().unwrap());
     if prompt.contains("TEST-1") {

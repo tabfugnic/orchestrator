@@ -44,6 +44,11 @@ pub(crate) fn git(dir: &Path, args: &[&str]) -> Result<String> {
 }
 
 fn execute(dir: &Path, issue: &Issue) -> Result<String> {
+    let planner = include_str!("../PLANNER.md").trim();
+    ensure!(
+        !planner.is_empty(),
+        "PLANNER.md is empty. Restore the approved instructions and rebuild the worker."
+    );
     let instructions = match fs::read_to_string(dir.join("AGENTS.md")) {
         Ok(text) => text,
         Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
@@ -53,19 +58,7 @@ fn execute(dir: &Path, issue: &Issue) -> Result<String> {
         "Implement the Linear request below in this checkout. Follow all applicable \
          AGENTS.md files, including nested instructions. Leave edits uncommitted. Do not push, \
          publish, or modify other worktrees. Finish with a concise summary for a reviewer.\n\n\
-         Before editing, make an internal plan using these instructions.\n\n\
-         You are a software planner.\n\n\
-         Determine the simplest approach that fully satisfies the intent of the issue, \
-         within the established direction of the software.\n\n\
-         * Plan only the work necessary to accomplish the task.\n\
-         * Prefer existing capabilities, patterns, and interfaces.\n\
-         * Avoid speculative abstractions, premature optimization, unrelated refactoring, \
-         and unnecessary dependencies.\n\
-         * Consider how the change can be tested meaningfully and how regressions can be prevented.\n\
-         * Identify decisions that require human approval before implementation begins.\n\n\
-         Do not anticipate future requirements or expand the scope of the issue.\n\n\
-         Produce a concise, actionable plan. The complexity of the plan should be proportional \
-         to the complexity of the task.\n\n\
+         {planner}\n\n\
          Then implement the plan using these instructions.\n\n\
          You are a software engineer responsible for implementing the assigned task.\n\n\
          Make the smallest complete change that accomplishes its intent. Follow sound \
