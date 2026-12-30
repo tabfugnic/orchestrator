@@ -9,7 +9,7 @@ fi
 
 if [ "$#" -eq 1 ]; then
     base=$(git rev-parse --verify --end-of-options "$1^{commit}")
-    set -- bin/verify WORKER.md REVIEW.md ':(glob)**/AGENTS.md' Cargo.toml Cargo.lock \
+    set -- bin/verify PLANNER.md WORKER.md REVIEW.md ':(glob)**/AGENTS.md' Cargo.toml Cargo.lock \
         .cargo rust-toolchain rust-toolchain.toml ':(glob)**/rustfmt.toml' ':(glob)**/.rustfmt.toml' \
         clippy.toml .clippy.toml build.rs
     changed=$(git diff --name-only "$base" -- "$@")
