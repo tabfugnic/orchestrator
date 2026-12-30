@@ -35,8 +35,8 @@ command arguments and diagnostic output.
    reviewer needs `--ephemeral`, `--ignore-user-config` and `--no-read-memories`.
 2. In the target clone, configure Git identity and noninteractive fetch and
    push access to `origin`. Check that the base branch contains human-approved,
-   nonempty files for both roles, `WORKER.md` for the worker and `REVIEW.md`
-   for the automated reviewer.
+   nonempty instruction files for the planner (`PLANNER.md`), worker
+   (`WORKER.md`) and automated reviewer (`REVIEW.md`).
 3. Run `gh auth login` with access to create, read and comment on PRs.
    In the clone, check that `gh repo view` shows the repository at `origin`.
 4. Run `codex login` as the worker account.
@@ -180,7 +180,7 @@ for the build, lint and test steps. Any failed step stops verification.
 
 ### Rerun verification from the approved base
 
-Humans own `bin/verify`, `WORKER.md`, `REVIEW.md` and all `AGENTS.md` files. Use
+Humans own `bin/verify`, `PLANNER.md`, `WORKER.md`, `REVIEW.md` and all `AGENTS.md` files. Use
 their versions from the human-approved base commit. Set `BASE` to that
 commit's full Git ID independently of the builder. From the root of a clean
 candidate checkout in a trusted build environment, run the base script

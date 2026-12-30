@@ -43,14 +43,14 @@ pub(crate) fn git(dir: &Path, args: &[&str]) -> Result<String> {
     checked(&format!("git {}", args[0]), output)
 }
 
-fn execute(dir: &Path, issue: &Issue, worker: &str) -> Result<String> {
+fn execute(dir: &Path, issue: &Issue, planner: &str, worker: &str) -> Result<String> {
     let instructions = match fs::read_to_string(dir.join("AGENTS.md")) {
         Ok(text) => text,
         Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(e).context("reading AGENTS.md"),
     };
     let prompt = format!(
-        "{worker}\n\nRepository instructions:\n{}\n\nLinear request {} ({})\n{}\n{}\n",
+        "{planner}\n\n{worker}\n\nRepository instructions:\n{}\n\nLinear request {} ({})\n{}\n{}\n",
         instructions, issue.identifier, issue.url, issue.title, issue.description
     );
     codex(dir, &prompt, &["--sandbox", "workspace-write"])
@@ -94,6 +94,12 @@ pub fn run(repo: &Path, base: &str, issue: &Issue) -> Result<Changes> {
         &["fetch", "--no-write-fetch-head", "origin", &refspec],
     )?;
     let start = git(repo, &["rev-parse", "--verify", &remote])?;
+    let planner = git(repo, &["show", &format!("{start}:PLANNER.md")])
+        .context("Cannot read PLANNER.md. Check that the base branch contains PLANNER.md.")?;
+    ensure!(
+        !planner.is_empty(),
+        "PLANNER.md is empty. Add planner instructions to the base branch."
+    );
     let worker = git(repo, &["show", &format!("{start}:WORKER.md")])
         .context("Cannot read WORKER.md. Check that the base branch contains WORKER.md.")?;
     ensure!(
@@ -105,7 +111,7 @@ pub fn run(repo: &Path, base: &str, issue: &Issue) -> Result<Changes> {
     let path = temp.to_str().context("invalid worktree path")?;
     git(repo, &["worktree", "add", "-b", &branch, path, &start])?;
     let result = (|| -> Result<Changes> {
-        let mut summary = execute(&temp, issue, &worker)?;
+        let mut summary = execute(&temp, issue, &planner, &worker)?;
         ensure!(
             git(&temp, &["branch", "--show-current"])? == branch,
             "Codex switched branches"
