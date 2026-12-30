@@ -14,9 +14,11 @@ To evaluate a PR, follow the [independent reviewer guide](REVIEW.md).
    human decides which issues are ready.
 2. Use **Copy model UUID** on the team in Linear. Set `LINEAR_TEAM_ID` to
    that UUID. When upgrading, replace `LINEAR_PROJECT_ID` with this setting.
-3. Review the team's **Todo** list before starting. Every issue there is
-   eligible, including standalone issues and issues in any project. Projects
-   provide planning and review context only.
+3. Review the team's **Todo** list before starting. The worker considers
+   standalone issues and issues in any project. It skips an issue until
+   every issue blocking it has a **Completed** workflow status type.
+   If the worker cannot verify the blockers, check its logs and make sure
+   the API key can read the linked issues.
 4. Create a Linear personal API key that can read and update issues and
    post comments.
 
