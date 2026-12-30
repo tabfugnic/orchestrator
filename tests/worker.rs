@@ -99,6 +99,29 @@ grep -qx hello greeting.txt
 }
 
 #[test]
+fn checks_blockers_before_claiming() {
+    let root = tempfile::tempdir().unwrap();
+    let mut worker = setup(root.path(), &root.path().join("repo"));
+    let mut linear = Linear::new();
+    // Stop at claim confirmation so the error identifies the selected issue.
+    linear.claim = Claim::WrongState;
+    linear.links[0].push(
+        r#"{"type":"blocks","issue":{"state":{"type":"started"}}}"#
+            .parse()
+            .unwrap(),
+    );
+    linear.links[1].push(r#"{"type":"blocks","issue":null}"#.parse().unwrap());
+    linear.links[2].push(r#"{"type":"related"}"#.parse().unwrap());
+    let error = poll(&mut worker, &mut linear, 1);
+    assert!(error.contains("TEST-2 skipped"), "{error}");
+    assert!(error.contains("claim failed for TEST-3"), "{error}");
+
+    linear.links[0][0]["issue"]["state"]["type"] = "completed".into();
+    let error = poll(&mut worker, &mut linear, 1);
+    assert!(error.contains("claim failed for TEST-1"), "{error}");
+}
+
+#[test]
 fn worker_flow() {
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path();

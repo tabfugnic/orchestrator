@@ -15,6 +15,7 @@ pub struct Linear {
     pub claim: Claim,
     pub states: [&'static str; 5],
     pub comments: Vec<JSON>,
+    pub links: [Vec<JSON>; 5],
 }
 
 impl Linear {
@@ -23,6 +24,7 @@ impl Linear {
             claim: Claim::Rejected,
             states: ["Todo", "Todo", "Todo", "Backlog", "Todo"],
             comments: Vec::new(),
+            links: Default::default(),
         }
     }
 
@@ -87,6 +89,10 @@ impl Linear {
         }
 
         assert_eq!(vars["first"], 1);
+        assert!(query.contains("inverseRelations"), "{query}");
+        let after = vars["after"]
+            .as_str()
+            .map_or(0, |id| id.parse::<usize>().unwrap());
         let filter = &vars["filter"];
         assert!(filter.get("project").is_none());
         let team = &filter["team"]["id"]["eq"];
@@ -100,7 +106,7 @@ impl Linear {
             ("other-team", Some("alpha")),
         ];
         for (index, (owner, project)) in issues.into_iter().enumerate() {
-            if team != owner || self.states[index] != "Todo" {
+            if index < after || team != owner || self.states[index] != "Todo" {
                 continue;
             }
             let id = index + 1;
@@ -124,6 +130,10 @@ impl Linear {
             started["id"] = "started".into();
             started["name"] = "In Progress".into();
             issue["team"]["states"]["nodes"] = JSON::Array(vec![started]);
+            issue["inverseRelations"]["nodes"] = JSON::Array(self.links[index].clone());
+            issue["inverseRelations"]["pageInfo"]["hasNextPage"] = false.into();
+            data["issues"]["pageInfo"]["hasNextPage"] = true.into();
+            data["issues"]["pageInfo"]["endCursor"] = id.to_string().into();
             data["issues"]["nodes"] = JSON::Array(vec![issue]);
             return data;
         }
